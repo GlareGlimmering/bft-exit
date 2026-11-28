@@ -1,0 +1,26 @@
+[Unit]
+Description=BFT Exit experiment panel
+Wants=network-online.target
+After=network-online.target nftables.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/bft-exit serve
+ExecStopPost=/usr/local/bin/bft-exit down
+Restart=on-failure
+RestartSec=3s
+StateDirectory=bft-exit
+StateDirectoryMode=0700
+UMask=0077
+Environment=PATH=/usr/sbin:/usr/bin:/sbin:/bin
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_NET_ADMIN
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+
+[Install]
+WantedBy=multi-user.target

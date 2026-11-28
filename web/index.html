@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BFT Exit</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header><div class="shell masthead">
+    <a href="/" class="brand">BFT <span>Exit</span></a>
+    {{if .Auth}}
+    <form method="post" action="/">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <button class="quiet" name="action" value="logout">退出</button>
+    </form>
+    {{end}}
+  </div></header>
+  {{if .Auth}}
+  <main class="shell">
+    <div class="heading"><div><h1>落地实验节点</h1><p>管理 WireGuard 实验入口和已登记设备。</p></div><a class="button quiet" href="/">刷新状态</a></div>
+    {{if .Error}}<p class="alert" role="alert">{{.Error}}</p>{{end}}
+    {{if .Health.Error}}<p class="alert" role="status">{{.Health.Error}}</p>{{end}}
+    <dl class="status">
+      <div><dt>WireGuard 入口</dt><dd>{{if .Health.Up}}在线{{else}}已停止{{end}}</dd></div>
+      <div><dt>实验防火墙表</dt><dd>{{if .Health.Guard}}已加载{{else}}未加载{{end}}</dd></div>
+      <div><dt>宿主机 IPv4 转发</dt><dd>{{if .Health.Forward}}已启用{{else}}未启用{{end}}</dd></div>
+      <div><dt>登记的 Peer</dt><dd>{{len .Config.Peers}}</dd></div>
+    </dl>
+    <section class="card" aria-labelledby="entry">
+      <h2 id="entry">WireGuard 入口</h2>
+      <label class="public">落地公钥<input readonly value="{{.Public}}" spellcheck="false"></label>
+      <form method="post" action="/">
+        {{template "fields" .}}
+        <div class="fields">
+          <label>监听端口<input name="port" type="number" min="1024" max="65535" required value="{{.Config.Port}}"></label>
+          <label>入口内网地址<input name="address" required value="{{.Config.Address}}" spellcheck="false"></label>
+          <label>中转来源 IPv4<input name="relay" maxlength="15" value="{{.Config.Relay}}" placeholder="203.0.113.10" spellcheck="false"></label>
+          <label>出口网卡<input name="wan" maxlength="15" value="{{.Config.WAN}}" placeholder="eth0" spellcheck="false"></label>
+        </div>
+        <div class="actions"><label class="check"><input type="checkbox" name="enabled" {{if .Config.Enabled}}checked{{end}}>启用入口</label><button name="action" value="entry">应用入口配置</button></div>
+      </form>
+    </section>
+    <section class="card" aria-labelledby="peers">
+      <h2 id="peers">已登记的 Peer</h2>
+      {{if .Config.Peers}}
+      <div class="table-wrap">
+      <table><thead><tr><th scope="col">设备</th><th scope="col">隧道与源地址</th><th scope="col">回程路由</th><th scope="col">最近握手</th><th scope="col">接收 / 发送</th><th scope="col">操作</th></tr></thead><tbody>
+      {{range .Config.Peers}}{{$t := index $.Health.Traffic .Key}}
+        <tr>
+          <th scope="row">{{.Name}}<details><summary>公钥</summary><code>{{.Key}}</code></details></th>
+          <td><code>{{.Address}}/32</code>{{if .Sources}}<br><code>{{.Sources}}</code>{{end}}</td>
+          <td>{{if $t.Route}}{{$t.Route}}{{else}}—{{end}}</td>
+          <td>{{if $t.Handshake}}{{$t.Handshake}}{{else}}—{{end}}</td>
+          <td>{{if $t.Received}}{{$t.Received}} / {{$t.Sent}}{{else}}—{{end}}</td>
+          <td><details><summary>撤销</summary><form method="post" action="/">{{template "fields" $}}<input type="hidden" name="key" value="{{.Key}}"><button class="danger" name="action" value="remove">确认撤销</button></form></details></td>
+        </tr>
+      {{end}}
+      </tbody></table>
+      </div>
+      {{else}}<p class="empty">尚未登记 Peer。</p>{{end}}
+    </section>
+    <section class="card" aria-labelledby="add">
+      <h2 id="add">新增 Peer</h2>
+      <form method="post" action="/">
+        {{template "fields" .}}
+        <div class="fields">
+          <label>设备名称<input name="name" maxlength="48" required></label>
+          <label>隧道 IPv4<input name="peer-address" maxlength="15" required placeholder="10.77.0.2" spellcheck="false"></label>
+          <label>设备公钥<input name="key" maxlength="44" required spellcheck="false"></label>
+          <label>额外源地址<input name="sources" maxlength="640" placeholder="192.168.50.10/32" spellcheck="false"><small>使用 IPv4 /32，多项以空格分隔。</small></label>
+        </div>
+        <div class="actions"><button name="action" value="add">登记 Peer</button></div>
+      </form>
+    </section>
+  </main>
+  {{else}}
+  <main class="login">
+    <section class="card">
+      <h1>管理登录</h1>
+      <p>在服务器本机读取管理密钥。</p>
+      {{if .Error}}<p class="alert" role="alert">{{.Error}}</p>{{end}}
+      <form method="post" action="/login">
+        <label>管理密钥<input type="password" name="key" autocomplete="current-password" required autofocus></label>
+        <button>进入 BFT Exit</button>
+      </form>
+    </section>
+  </main>
+  {{end}}
+</body>
+</html>
+{{define "fields"}}<input name="csrf" type="hidden" value="{{.CSRF}}"><input name="revision" type="hidden" value="{{.Revision}}">{{end}}
