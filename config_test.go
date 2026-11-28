@@ -60,6 +60,9 @@ func TestManagementSession(t *testing.T) {
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "管理登录") || strings.Contains(w.Body.String(), p.public) {
 		t.Fatal("public page must show only sign-in")
 	}
+	if w.Header().Get("Referrer-Policy") != "same-origin" {
+		t.Fatal("sign-in page must preserve Origin for same-origin form submissions")
+	}
 	post := func(path, origin string, data url.Values, cookie *http.Cookie) *httptest.ResponseRecorder {
 		t.Helper()
 		w := httptest.NewRecorder()
@@ -75,6 +78,9 @@ func TestManagementSession(t *testing.T) {
 	form := url.Values{"key": {string(p.admin)}}
 	if got := post("/login", "https://other.example.com", form, nil); got.Code != http.StatusForbidden {
 		t.Fatalf("cross-origin sign-in returned %d", got.Code)
+	}
+	if got := post("/login", "null", form, nil); got.Code != http.StatusForbidden {
+		t.Fatalf("opaque-origin sign-in returned %d", got.Code)
 	}
 	signedIn := post("/login", "https://exit.example.com", form, nil)
 	if signedIn.Code != http.StatusSeeOther {

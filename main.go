@@ -207,7 +207,8 @@ func (p *panel) serveLogin(w http.ResponseWriter, r *http.Request) {
 func (p *panel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("Referrer-Policy", "no-referrer")
+	// Same-origin form POSTs must retain their Origin for the CSRF check.
+	w.Header().Set("Referrer-Policy", "same-origin")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
 	if r.Method == http.MethodGet && r.URL.Path == "/style.css" {
 		data, _ := assets.ReadFile("web/style.css")
