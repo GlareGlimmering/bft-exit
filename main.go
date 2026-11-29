@@ -322,16 +322,6 @@ func (p *panel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	action := r.PostForm.Get("action")
-	if action == "vless-check" {
-		notice, err := p.portCheck()
-		data := p.page(session, "")
-		if err != nil {
-			data.Error = err.Error()
-		}
-		data.Notice = notice
-		p.render(w, http.StatusOK, data)
-		return
-	}
 	var err error
 	status := "saved"
 	switch action {

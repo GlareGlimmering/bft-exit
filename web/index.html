@@ -54,14 +54,12 @@
         </dialog>
         <form method="post" action="/" class="actions">
           {{template "fields" .}}
-          <button class="quiet" name="action" value="vless-check">检测 TCP 端口</button>
           {{if .Draft.VLESS.Users}}<button class="quiet" name="action" value="vless-delete" data-confirm="删除草稿？运行中的入站可单独停止。">删除入站草稿</button>
           <button name="action" value="vless-start" data-start>启动配置</button>{{end}}
           {{if .Config.VLESS.Enabled}}<button class="danger" name="action" value="vless-stop" data-confirm="停止普通入站？">停止入站</button>{{end}}
           <span class="pending" hidden role="status">正在启动…</span>
         </form>
-        <details><summary>端口检查与 nftables 命令</summary>
-          <p>本机监听不代表公网可达。启动后，从中转机执行 <code>nc -vz 落地公网IPv4 {{.Draft.VLESS.Port}}</code>。</p>
+        <details><summary>nftables 放行命令</summary>
           <p>若宿主机入站规则拦截且使用 <code>inet filter input</code>，先通过 SSH 核对链名与顺序，再从中转来源放行。云防火墙需单独核对。</p>
           <code>sudo nft list chain inet filter input</code><br>
           <code>sudo nft insert rule inet filter input ip saddr 中转公网IPv4 tcp dport {{.Draft.VLESS.Port}} accept</code>

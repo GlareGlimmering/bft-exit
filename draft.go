@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/netip"
 	"os"
@@ -292,25 +291,4 @@ func (p *panel) activate(ordinary, enabled bool) error {
 		p.lastErr = ""
 	}
 	return nil
-}
-
-func (p *panel) portCheck() (string, error) {
-	v := p.draft.VLESS
-
-	if err := v.validate(); err != nil {
-		return "", err
-	}
-	host := v.ListenAddress()
-	if host == "0.0.0.0" {
-		host = "127.0.0.1"
-	}
-	addr := net.JoinHostPort(host, strconv.Itoa(v.Port))
-	listeners, err := run("ss", "", "-H", "-lnt", "sport", "=", ":"+strconv.Itoa(v.Port))
-	if err != nil {
-		return "", err
-	}
-	if strings.TrimSpace(listeners) == "" {
-		return "宿主机 TCP " + strconv.Itoa(v.Port) + " 当前无监听。", nil
-	}
-	return "宿主机 TCP " + strconv.Itoa(v.Port) + " 有监听。请从中转机验证可达性。绑定地址 " + addr, nil
 }

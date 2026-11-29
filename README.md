@@ -39,7 +39,7 @@ For public management, configure a Cloudflare Tunnel published route with servic
 2. In **普通入站**, choose the host IPv4 and a free TCP port (default `8443`). Upload both PEM files together or use the previously supplied pair. The panel generates a read-only UUID for a new entry. Use the rotation button to replace that UUID in the draft. Select **保存并检查配置** to validate and save a draft. Select **启动配置** to apply it. Allow the TCP port from the relay at the host and provider firewalls.
 3. On the relay, configure the exit address and port, the matching UUID and TLS server name, and keep certificate verification enabled. Choose TCP (RAW) with TLS and leave the VLESS flow empty.
 
-The panel starts its own `bft-exit-vless.service` from the preinstalled binary. Save a new certificate pair or rotate the UUID in the draft, then start the configuration to apply it. To remove the ordinary listener, stop the running entry and delete its draft. The port check reports local listeners. Verify TCP reachability from the relay separately.
+The panel starts its own `bft-exit-vless.service` from the preinstalled binary. Save a new certificate pair or rotate the UUID in the draft, then start the configuration to apply it. To remove the ordinary listener, stop the running entry and delete its draft. Verify TCP reachability from the relay separately.
 
 ## Run an experiment
 

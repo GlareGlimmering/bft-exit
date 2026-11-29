@@ -35,15 +35,20 @@ document.addEventListener('submit', async event => {
   const body = form.enctype === 'multipart/form-data' ? data : new URLSearchParams(data);
   button.disabled = true;
   error.hidden = true;
+  error.textContent = '';
   try {
-    const result = await fetch(form.action, { method: 'POST', body });
+    // The submit button is named action, so form.action can resolve to a DOM element.
+    const url = form.getAttribute('action') || window.location.href;
+    const result = await fetch(url, { method: 'POST', body });
     if (result.redirected) {
       window.location.assign(result.url);
       return;
     }
     const page = new DOMParser().parseFromString(await result.text(), 'text/html');
     error.textContent = page.querySelector('main > [role=alert]')?.textContent ||
-      '保存失败，请检查登录状态后重试。';
+      (result.status === 401 || result.status === 403
+        ? '请求校验失败，请刷新页面后重试（HTTP ' + result.status + '）。'
+        : '保存失败（HTTP ' + result.status + '）。');
   } catch (_) {
     error.textContent = '无法连接面板，请重试。';
   } finally {
