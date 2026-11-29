@@ -26,6 +26,8 @@ type configuration struct {
 	Address string      `json:"address"`
 	Peers   []peer      `json:"peers"`
 	VLESS   vlessConfig `json:"vless"`
+	Listen  string      `json:"listen,omitempty"`
+	WGKey   string      `json:"wgKey,omitempty"`
 }
 
 type peer struct {
@@ -40,6 +42,12 @@ func hostSources(p peer) []string {
 }
 
 func validate(c configuration, ownKey string) error {
+	if c.Listen != "" {
+		addr, err := netip.ParseAddr(c.Listen)
+		if err != nil || !addr.Is4() {
+			return errors.New("WireGuard 监听地址须为 IPv4")
+		}
+	}
 	tunnel, err := netip.ParsePrefix(c.Address)
 	if err != nil || !tunnel.Addr().Is4() || !tunnel.Addr().IsPrivate() ||
 		tunnel.Bits() < 24 || tunnel.Bits() > 30 || !usable(tunnel, tunnel.Addr()) {

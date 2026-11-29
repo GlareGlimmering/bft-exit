@@ -1,0 +1,292 @@
+package main
+
+import (
+	"crypto/ecdh"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+)
+
+func (p *panel) readDraft() error {
+	p.draft = p.config
+	p.draft.VLESS.Enabled = false
+	p.draft.Enabled = false
+	if p.draft.WAN == "" {
+		routes, _ := run("ip", "", "-4", "route", "show", "default")
+		fields := strings.Fields(routes)
+		for i := 0; i+1 < len(fields); i++ {
+			if fields[i] == "dev" {
+				p.draft.WAN = fields[i+1]
+				break
+			}
+		}
+	}
+	data, err := os.ReadFile(filepath.Join(p.stateDir, "draft.json"))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(data, &p.draft)
+}
+
+func (p *panel) saveDraft(next configuration) error {
+	data, err := json.MarshalIndent(next, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := writePrivateFile(filepath.Join(p.stateDir, "draft.json"), data); err != nil {
+		return err
+	}
+	p.draft = next
+	p.revision++
+	return nil
+}
+
+func (p *panel) wireguardIdentity(c configuration) (network, string, error) {
+	if c.WGKey == "" {
+		return p.original, p.originalPublic, nil
+	}
+	raw, err := base64.StdEncoding.Strict().DecodeString(c.WGKey)
+	if err != nil {
+		return network{}, "", errors.New("WireGuard 私钥格式无效")
+	}
+	key, err := ecdh.X25519().NewPrivateKey(raw)
+	if err != nil {
+		return network{}, "", errors.New("WireGuard 私钥格式无效")
+	}
+	return network{privateKey: c.WGKey}, base64.StdEncoding.EncodeToString(key.PublicKey().Bytes()), nil
+}
+
+func uploaded(r *http.Request, name string) ([]byte, error) {
+	if r.MultipartForm == nil || len(r.MultipartForm.File[name]) == 0 {
+		return nil, nil
+	}
+	file, _, err := r.FormFile(name)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	data, err := io.ReadAll(io.LimitReader(file, 48<<10+1))
+	if err != nil || len(data) == 0 || len(data) > 48<<10 {
+		return nil, errors.New("PEM 文件须为 1–48 KiB")
+	}
+	return data, nil
+}
+
+func (p *panel) saveVLESS(r *http.Request) error {
+	form := r.PostForm
+	v := p.draft.VLESS
+	v.Enabled = true
+	v.Listen = strings.TrimSpace(form.Get("vless-listen"))
+	v.Port, _ = strconv.Atoi(form.Get("vless-port"))
+	v.Users = strings.Fields(strings.ToLower(form.Get("vless-users")))
+	if len(v.Users) == 0 {
+		var id [16]byte
+		if _, err := rand.Read(id[:]); err != nil {
+			return err
+		}
+		id[6] = id[6]&0x0f | 0x40
+		id[8] = id[8]&0x3f | 0x80
+		v.Users = []string{fmt.Sprintf("%x-%x-%x-%x-%x", id[:4], id[4:6], id[6:8], id[8:10], id[10:])}
+	}
+	cert, err := uploaded(r, "vless-cert")
+	if err != nil {
+		return err
+	}
+	key, err := uploaded(r, "vless-key")
+	if err != nil {
+		return err
+	}
+	if (len(cert) == 0) != (len(key) == 0) {
+		return errors.New("请同时上传证书和私钥")
+	}
+	if len(cert) > 0 {
+		v.Cert, v.Key = cert, key
+	}
+	if err := v.validate(); err != nil {
+		return err
+	}
+	data, _, err := vlessRuntimeConfig(p.stateDir, v)
+	if err != nil {
+		return err
+	}
+	if err := checkXrayConfig(data); err != nil {
+		return err
+	}
+	next := p.draft
+	next.VLESS = v
+	return p.saveDraft(next)
+}
+
+func nextPeerAddress(c configuration) string {
+	subnet, err := netip.ParsePrefix(c.Address)
+	if err != nil {
+		return ""
+	}
+	used := map[string]bool{subnet.Addr().String(): true}
+	for _, p := range c.Peers {
+		used[p.Address] = true
+	}
+	for addr := subnet.Masked().Addr().Next(); usable(subnet, addr); addr = addr.Next() {
+		if !used[addr.String()] {
+			return addr.String()
+		}
+	}
+	return ""
+}
+
+func (p *panel) saveWireGuard(r *http.Request, action string) error {
+	form := r.PostForm
+	next := p.draft
+	next.Peers = append([]peer(nil), next.Peers...)
+	switch action {
+	case "wg-save":
+		next.Port, _ = strconv.Atoi(form.Get("port"))
+		next.Listen = strings.TrimSpace(form.Get("wg-listen"))
+		next.Address = strings.TrimSpace(form.Get("address"))
+		next.Relay = strings.TrimSpace(form.Get("relay"))
+		next.WAN = strings.TrimSpace(form.Get("wan"))
+	case "wg-rotate":
+		key, err := ecdh.X25519().GenerateKey(rand.Reader)
+		if err != nil {
+			return err
+		}
+		next.WGKey = base64.StdEncoding.EncodeToString(key.Bytes())
+	case "wg-peer":
+		address := strings.TrimSpace(form.Get("peer-address"))
+		old := form.Get("old-key")
+		if address == "" {
+			address = nextPeerAddress(next)
+		}
+		name := strings.TrimSpace(form.Get("name"))
+		if name == "" {
+			name = "Peer " + address
+		}
+		entry := peer{Name: name, Address: address, Key: strings.TrimSpace(form.Get("key")),
+			Sources: strings.Join(strings.Fields(form.Get("sources")), " ")}
+		if old == "" {
+			next.Peers = append(next.Peers, entry)
+		} else {
+			index := peerIndex(next.Peers, old)
+			if index < 0 {
+				return errors.New("Peer 已变更，请刷新")
+			}
+			next.Peers[index] = entry
+		}
+	case "wg-remove":
+		index := peerIndex(next.Peers, form.Get("old-key"))
+		if index < 0 {
+			return errors.New("Peer 已变更，请刷新")
+		}
+		next.Peers = append(next.Peers[:index], next.Peers[index+1:]...)
+	}
+	_, public, err := p.wireguardIdentity(next)
+	if err != nil {
+		return err
+	}
+	if err := validate(next, public); err != nil {
+		return err
+	}
+	if next.WAN != "" && next.Relay != "" {
+		_, table, err := checkOwnership()
+		if err != nil {
+			return err
+		}
+		if _, err := run("nft", firewall(next, table), "-c", "-f", "-"); err != nil {
+			return err
+		}
+	}
+	return p.saveDraft(next)
+}
+
+func peerIndex(entries []peer, key string) int {
+	for i, p := range entries {
+		if p.Key == key {
+			return i
+		}
+	}
+	return -1
+}
+
+func (p *panel) activate(ordinary, enabled bool) error {
+	next := p.config
+	oldNetwork, newNetwork := p.net, p.net
+	public := p.public
+	apply := func() error { return applyVLESS(p.stateDir, next.VLESS) }
+	var err error
+	if ordinary {
+		if enabled {
+			if !p.draft.VLESS.Enabled && len(p.draft.VLESS.Users) == 0 {
+				return errors.New("请先保存普通入站配置")
+			}
+			next.VLESS = p.draft.VLESS
+		}
+		next.VLESS.Enabled = enabled
+	} else {
+		if enabled {
+			next = p.draft
+			next.VLESS = p.config.VLESS
+		}
+		next.Enabled = enabled
+		newNetwork, public, err = p.wireguardIdentity(next)
+		if err != nil {
+			return err
+		}
+		if err := validate(next, public); err != nil {
+			return err
+		}
+		apply = func() error {
+			if err := newNetwork.apply(next); err != nil {
+				return errors.Join(err, oldNetwork.apply(p.config))
+			}
+			return nil
+		}
+	}
+	if err := writeConfig(p.stateDir, next); err != nil {
+		return err
+	}
+	if err := apply(); err != nil {
+		return errors.Join(err, writeConfig(p.stateDir, p.config))
+	}
+	p.config, p.net, p.public = next, newNetwork, public
+	p.revision++
+	if ordinary {
+		p.vlessErr = ""
+	} else {
+		p.lastErr = ""
+	}
+	return nil
+}
+
+func (p *panel) portCheck() (string, error) {
+	v := p.draft.VLESS
+
+	if err := v.validate(); err != nil {
+		return "", err
+	}
+	host := v.ListenAddress()
+	if host == "0.0.0.0" {
+		host = "127.0.0.1"
+	}
+	addr := net.JoinHostPort(host, strconv.Itoa(v.Port))
+	listeners, err := run("ss", "", "-H", "-lnt", "sport", "=", ":"+strconv.Itoa(v.Port))
+	if err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(listeners) == "" {
+		return "宿主机 TCP " + strconv.Itoa(v.Port) + " 当前无监听。", nil
+	}
+	return "宿主机 TCP " + strconv.Itoa(v.Port) + " 有监听。请从中转机验证可达性。绑定地址 " + addr, nil
+}

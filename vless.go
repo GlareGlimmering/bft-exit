@@ -8,7 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"net/url"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -27,9 +27,18 @@ type vlessConfig struct {
 	Enabled bool     `json:"enabled"`
 	Port    int      `json:"port"`
 	Users   []string `json:"users,omitempty"`
+	Listen  string   `json:"listen,omitempty"`
+	Cert    []byte   `json:"cert,omitempty"`
+	Key     []byte   `json:"key,omitempty"`
 }
 
 func (v vlessConfig) validate() error {
+	if v.Listen != "" {
+		addr, err := netip.ParseAddr(v.Listen)
+		if err != nil || !addr.Is4() {
+			return errors.New("普通入站监听地址须为 IPv4")
+		}
+	}
 	if v.Port < 1024 || v.Port > 65535 {
 		return errors.New("VLESS TCP 端口须在 1024–65535 之间")
 	}
@@ -46,24 +55,18 @@ func (v vlessConfig) validate() error {
 	return nil
 }
 
-func parseVLESS(form url.Values) (vlessConfig, error) {
-	port, _ := strconv.Atoi(form.Get("vless-port"))
-	next := vlessConfig{
-		Enabled: form.Get("vless-enabled") == "on",
-		Port:    port,
-		Users:   strings.Fields(strings.ToLower(form.Get("vless-users"))),
-	}
-	return next, next.validate()
-}
-
 func vlessRuntimeConfig(dir string, v vlessConfig) ([]byte, []byte, error) {
-	cert, err := os.ReadFile(filepath.Join(dir, "vless.crt"))
-	if err != nil {
-		return nil, nil, errors.New("请先安装 VLESS 证书 vless.crt")
-	}
-	key, err := os.ReadFile(filepath.Join(dir, "vless.key"))
-	if err != nil {
-		return nil, nil, errors.New("请先安装 VLESS 私钥 vless.key")
+	cert, key := v.Cert, v.Key
+	var err error
+	if len(cert) == 0 {
+		cert, err = os.ReadFile(filepath.Join(dir, "vless.crt"))
+		if err != nil {
+			return nil, nil, errors.New("请先安装 VLESS 证书 vless.crt")
+		}
+		key, err = os.ReadFile(filepath.Join(dir, "vless.key"))
+		if err != nil {
+			return nil, nil, errors.New("请先安装 VLESS 私钥 vless.key")
+		}
 	}
 	pair, err := tls.X509KeyPair(cert, key)
 	if err != nil {
@@ -85,7 +88,7 @@ func vlessRuntimeConfig(dir string, v vlessConfig) ([]byte, []byte, error) {
 	data, err := json.Marshal(map[string]any{
 		"log": map[string]string{"access": "none", "loglevel": "warning"},
 		"inbounds": []map[string]any{{
-			"listen": "0.0.0.0", "port": v.Port, "protocol": "vless",
+			"listen": v.ListenAddress(), "port": v.Port, "protocol": "vless",
 			"settings": map[string]any{"clients": users, "decryption": "none"},
 			"streamSettings": map[string]any{
 				"network": "tcp", "security": "tls",
@@ -113,6 +116,20 @@ func vlessRuntimeConfig(dir string, v vlessConfig) ([]byte, []byte, error) {
 		},
 	})
 	return data, pair.Certificate[0], err
+}
+
+func (v vlessConfig) ListenAddress() string {
+	if v.Listen == "" {
+		return "0.0.0.0"
+	}
+	return v.Listen
+}
+
+func checkXrayConfig(data []byte) error {
+	if _, err := run("xray", string(data), "run", "-test", "-format", "json", "-config", "stdin:"); err != nil {
+		return fmt.Errorf("预装 Xray 配置检查失败：%w", err)
+	}
+	return nil
 }
 
 func applyVLESS(dir string, v vlessConfig) error {
@@ -143,8 +160,8 @@ func applyVLESS(dir string, v vlessConfig) error {
 	if err != nil {
 		return err
 	}
-	if _, err := run("xray", string(data), "run", "-test", "-format", "json", "-config", "stdin:"); err != nil {
-		return fmt.Errorf("预装 Xray 配置检查失败：%w", err)
+	if err := checkXrayConfig(data); err != nil {
+		return err
 	}
 	if err := writePrivateFile(activePath, data); err != nil {
 		return err
@@ -152,7 +169,7 @@ func applyVLESS(dir string, v vlessConfig) error {
 	if _, err := run("systemctl", "", "restart", vlessUnit); err != nil {
 		return restoreVLESS(activePath, previous, err)
 	}
-	if err := waitVLESS(v.Port, leaf); err != nil {
+	if err := waitVLESS(v, leaf); err != nil {
 		return restoreVLESS(activePath, previous, err)
 	}
 	return nil
@@ -172,8 +189,12 @@ func restoreVLESS(path string, previous []byte, cause error) error {
 	return errors.Join(cause, err)
 }
 
-func waitVLESS(port int, leaf []byte) error {
-	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
+func waitVLESS(v vlessConfig, leaf []byte) error {
+	host := v.ListenAddress()
+	if host == "0.0.0.0" {
+		host = "127.0.0.1"
+	}
+	addr := net.JoinHostPort(host, strconv.Itoa(v.Port))
 	cfg := &tls.Config{
 		MinVersion: tls.VersionTLS12,
 		// Probe the local listener using the exact certificate we just applied.

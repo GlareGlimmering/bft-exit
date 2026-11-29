@@ -98,11 +98,15 @@ func firewall(c configuration, existing bool) string {
 		fmt.Fprintf(&b, "delete table inet %s\n", tableName)
 	}
 	fmt.Fprintf(&b, "table inet %s {\n  comment %q\n", tableName, interfaceAlias)
+	destination := ""
+	if c.Listen != "" && c.Listen != "0.0.0.0" {
+		destination = " ip daddr " + netip.MustParseAddr(c.Listen).String()
+	}
 	fmt.Fprintf(&b, `  chain ingress {
     type filter hook input priority -10; policy accept;
     iifname %q ip daddr %s icmp type echo-request accept
     iifname %q drop
-    iifname %q ip saddr %s udp dport %d accept
+    iifname %q ip saddr %s%s udp dport %d accept
     udp dport %d drop
   }
   chain transit {
@@ -119,7 +123,7 @@ func firewall(c configuration, existing bool) string {
   }
 }
 `, interfaceName, netip.MustParsePrefix(c.Address).Addr(), interfaceName,
-		c.WAN, c.Relay, c.Port, c.Port, interfaceName, interfaceName, c.WAN,
+		c.WAN, c.Relay, destination, c.Port, c.Port, interfaceName, interfaceName, c.WAN,
 		interfaceName, c.WAN, interfaceName, interfaceName, interfaceName, c.WAN)
 	return b.String()
 }

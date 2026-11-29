@@ -10,7 +10,6 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -23,13 +22,9 @@ const fixtureUUID = "00000000-0000-4000-8000-000000000001"
 
 func TestVLESSConfig(t *testing.T) {
 	dir := t.TempDir()
-	entry, err := parseVLESS(url.Values{
-		"vless-enabled": {"on"},
-		"vless-port":    {"8443"},
-		"vless-users":   {strings.ToUpper(fixtureUUID)},
-	})
-	if err != nil || len(entry.Users) != 1 || entry.Users[0] != fixtureUUID {
-		t.Fatalf("valid entry rejected: %v", err)
+	entry := vlessConfig{Enabled: true, Port: 8443, Users: []string{fixtureUUID}}
+	if err := entry.validate(); err != nil {
+		t.Fatal(err)
 	}
 	duplicate := entry
 	duplicate.Users = []string{fixtureUUID, fixtureUUID}
@@ -156,20 +151,20 @@ func TestOrdinaryListenerPreservesLegacyWireGuardState(t *testing.T) {
 	if p.config.VLESS.Port != 8443 || p.config.VLESS.Enabled {
 		t.Fatal("legacy settings must default to a disabled ordinary listener")
 	}
-	form := url.Values{"action": {"vless"}, "vless-port": {"9443"}, "vless-users": {fixtureUUID}}
-	if err := p.update(form); err != nil {
+	next := p.draft
+	next.VLESS.Port = 9443
+	if err := p.saveDraft(next); err != nil {
 		t.Fatal(err)
 	}
-	form.Set("vless-enabled", "on")
-	if err := p.update(form); err == nil {
-		t.Fatal("attempt to apply from an unmanaged state directory succeeded")
+	if err := p.activate(true, true); err == nil {
+		t.Fatal("unexpected startup without saved credentials")
 	}
 	saved, err := loadConfig(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !saved.Enabled || saved.Port != 51900 || saved.Relay != "203.0.113.10" ||
-		saved.VLESS.Port != 9443 || saved.VLESS.Enabled {
-		t.Fatal("ordinary settings must preserve WireGuard and restore the previous settings on error")
+		saved.VLESS.Port != 8443 || saved.VLESS.Enabled || p.draft.VLESS.Port != 9443 {
+		t.Fatal("draft must preserve active WireGuard and VLESS settings")
 	}
 }

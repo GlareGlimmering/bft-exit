@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>BFT Exit</title>
   <link rel="stylesheet" href="/style.css">
+  <script src="/form.js" defer></script>
 </head>
 <body>
   <header><div class="shell masthead">
@@ -21,73 +22,105 @@
     <div class="heading"><div><h1>落地实验节点</h1><p>管理普通线路和 WireGuard 实验线路。</p></div><a class="button quiet" href="/">刷新状态</a></div>
     {{if .Error}}<p class="alert" role="alert">{{.Error}}</p>{{end}}
     {{if .Health.Error}}<p class="alert" role="status">{{.Health.Error}}</p>{{end}}
-    <dl class="status">
-      <div><dt>普通线路</dt><dd>{{if .VLESSUp}}在线{{else if .Config.VLESS.Enabled}}未启动{{else}}已停止{{end}}</dd></div>
-      <div><dt>WireGuard 入口</dt><dd>{{if .Health.Up}}在线{{else}}已停止{{end}}</dd></div>
-      <div><dt>实验防火墙表</dt><dd>{{if .Health.Guard}}已加载{{else}}未加载{{end}}</dd></div>
-      <div><dt>宿主机 IPv4 转发</dt><dd>{{if .Health.Forward}}已启用{{else}}未启用{{end}}</dd></div>
-      <div><dt>登记的 Peer</dt><dd>{{len .Config.Peers}}</dd></div>
-    </dl>
-    <section class="card" aria-labelledby="vless">
-      <h2 id="vless">普通线路 · VLESS + TLS</h2>
-      {{if not .Xray}}<p class="alert" role="status">未找到预装的 Xray。</p>{{end}}
-      {{if .VLESSError}}<p class="alert" role="status">{{.VLESSError}}</p>{{end}}
-      <p class="entry-note">启用前，请在状态目录放置 <code>vless.crt</code> 和 <code>vless.key</code>。中转使用证书上的服务名连接。</p>
-      <form method="post" action="/">
-        {{template "fields" .}}
-        <div class="fields">
-          <label>TCP 端口<input name="vless-port" type="number" min="1024" max="65535" required value="{{.Config.VLESS.Port}}"></label>
-          <label>中转 UUID<textarea name="vless-users" rows="3" maxlength="2432" spellcheck="false" autocomplete="off">{{range .Config.VLESS.Users}}{{.}}
-{{end}}</textarea><small>每行填写一个 UUID。</small></label>
-        </div>
-        <div class="actions"><label class="check"><input type="checkbox" name="vless-enabled" {{if .Config.VLESS.Enabled}}checked{{end}}>启用普通线路</label><button name="action" value="vless">应用普通线路</button></div>
-      </form>
+    {{if .Notice}}<p class="notice" role="status">{{.Notice}}</p>{{end}}
+    <nav class="section-nav"><a href="#vless">普通入站</a><a href="#wireguard">WireGuard 入站</a></nav>
+    <section class="region" id="vless">
+      <h2>普通入站 <span>VLESS + TLS</span></h2>
+      <section class="card">
+        <p class="entry-note">运行状态 <strong>{{if .VLESSUp}}在线 · {{.Config.VLESS.Port}}/TCP{{else}}已停止{{end}}</strong></p>
+        {{if not .Xray}}<p class="alert" role="status">未找到预装的 Xray。</p>{{end}}
+        {{if .VLESSError}}<p class="alert" role="status">{{.VLESSError}}</p>{{end}}
+        <h3>{{if .Draft.VLESS.Users}}编辑入站草稿{{else}}添加入站节点{{end}}</h3>
+        <form method="post" action="/" enctype="multipart/form-data">
+          {{template "fields" .}}
+          <div class="fields">
+            <label>监听 IPv4<input name="vless-listen" required value="{{.Draft.VLESS.ListenAddress}}"></label>
+            <label>TCP 端口<input name="vless-port" type="number" min="1024" max="65535" required value="{{.Draft.VLESS.Port}}"></label>
+            <label class="wide">中转 UUID<textarea name="vless-users" rows="2" maxlength="2432" spellcheck="false" autocomplete="off">{{range .Draft.VLESS.Users}}{{.}}
+{{end}}</textarea><small>留空会生成新的 UUID。现有凭据每行一个。</small></label>
+            <label>证书 <code>server.crt</code><input name="vless-cert" type="file" accept=".crt,.pem"></label>
+            <label>私钥 <code>server.key.pem</code><input name="vless-key" type="file" accept=".pem,.key"></label>
+          </div>
+          <div class="actions"><button name="action" value="vless-save">保存并检查配置</button></div>
+        </form>
+        <form method="post" action="/" class="actions">
+          {{template "fields" .}}
+          <button class="quiet" name="action" value="vless-check">检测 TCP 端口</button>
+          {{if .Draft.VLESS.Users}}<button class="quiet" name="action" value="vless-delete" data-confirm="删除草稿？运行中的入站可单独停止。">删除入站草稿</button>
+          <button name="action" value="vless-start" data-start>启动配置</button>{{end}}
+          {{if .Config.VLESS.Enabled}}<button class="danger" name="action" value="vless-stop" data-confirm="停止普通入站？">停止入站</button>{{end}}
+          <span class="pending" hidden role="status">正在启动…</span>
+        </form>
+        <details><summary>端口检查与 nftables 命令</summary>
+          <p>本机监听不代表公网可达。启动后，从中转机执行 <code>nc -vz 落地公网IPv4 {{.Draft.VLESS.Port}}</code>。</p>
+          <p>若宿主机入站规则拦截且使用 <code>inet filter input</code>，先通过 SSH 核对链名与顺序，再从中转来源放行。云防火墙需单独核对。</p>
+          <code>sudo nft list chain inet filter input</code><br>
+          <code>sudo nft insert rule inet filter input ip saddr 中转公网IPv4 tcp dport {{.Draft.VLESS.Port}} accept</code>
+        </details>
+      </section>
     </section>
-    <section class="card" aria-labelledby="entry">
-      <h2 id="entry">WireGuard 入口</h2>
-      <label class="public">落地公钥<input readonly value="{{.Public}}" spellcheck="false"></label>
-      <form method="post" action="/">
-        {{template "fields" .}}
-        <div class="fields">
-          <label>监听端口<input name="port" type="number" min="1024" max="65535" required value="{{.Config.Port}}"></label>
-          <label>入口内网地址<input name="address" required value="{{.Config.Address}}" spellcheck="false"></label>
-          <label>中转来源 IPv4<input name="relay" maxlength="15" value="{{.Config.Relay}}" placeholder="203.0.113.10" spellcheck="false"></label>
-          <label>出口网卡<input name="wan" maxlength="15" value="{{.Config.WAN}}" placeholder="eth0" spellcheck="false"></label>
-        </div>
-        <div class="actions"><label class="check"><input type="checkbox" name="enabled" {{if .Config.Enabled}}checked{{end}}>启用入口</label><button name="action" value="entry">应用入口配置</button></div>
-      </form>
-    </section>
-    <section class="card" aria-labelledby="peers">
-      <h2 id="peers">已登记的 Peer</h2>
-      {{if .Config.Peers}}
-      <div class="table-wrap">
-      <table><thead><tr><th scope="col">设备</th><th scope="col">隧道与源地址</th><th scope="col">回程路由</th><th scope="col">最近握手</th><th scope="col">接收 / 发送</th><th scope="col">操作</th></tr></thead><tbody>
-      {{range .Config.Peers}}{{$t := index $.Health.Traffic .Key}}
-        <tr>
-          <th scope="row">{{.Name}}<details><summary>公钥</summary><code>{{.Key}}</code></details></th>
-          <td><code>{{.Address}}/32</code>{{if .Sources}}<br><code>{{.Sources}}</code>{{end}}</td>
-          <td>{{if $t.Route}}{{$t.Route}}{{else}}—{{end}}</td>
-          <td>{{if $t.Handshake}}{{$t.Handshake}}{{else}}—{{end}}</td>
-          <td>{{if $t.Received}}{{$t.Received}} / {{$t.Sent}}{{else}}—{{end}}</td>
-          <td><details><summary>撤销</summary><form method="post" action="/">{{template "fields" $}}<input type="hidden" name="key" value="{{.Key}}"><button class="danger" name="action" value="remove">确认撤销</button></form></details></td>
-        </tr>
-      {{end}}
-      </tbody></table>
-      </div>
-      {{else}}<p class="empty">尚未登记 Peer。</p>{{end}}
-    </section>
-    <section class="card" aria-labelledby="add">
-      <h2 id="add">新增 Peer</h2>
-      <form method="post" action="/">
-        {{template "fields" .}}
-        <div class="fields">
-          <label>设备名称<input name="name" maxlength="48" required></label>
-          <label>隧道 IPv4<input name="peer-address" maxlength="15" required placeholder="10.77.0.2" spellcheck="false"></label>
-          <label>设备公钥<input name="key" maxlength="44" required spellcheck="false"></label>
-          <label>额外源地址<input name="sources" maxlength="640" placeholder="192.168.50.10/32" spellcheck="false"><small>使用 IPv4 /32，多项以空格分隔。</small></label>
-        </div>
-        <div class="actions"><button name="action" value="add">登记 Peer</button></div>
-      </form>
+    <section class="region" id="wireguard">
+      <h2>WireGuard 入站 <span>严格线路</span></h2>
+      <dl class="status">
+        <div><dt>入口</dt><dd>{{if .Health.Up}}在线 · {{.Config.Port}}/UDP{{else}}已停止{{end}}</dd></div>
+        <div><dt>防火墙</dt><dd>{{if .Health.Guard}}已加载{{else}}未加载{{end}}</dd></div>
+        <div><dt>IPv4 转发</dt><dd>{{if .Health.Forward}}已启用{{else}}未启用{{end}}</dd></div>
+        <div><dt>草稿 Peer</dt><dd>{{len .Draft.Peers}}</dd></div>
+      </dl>
+      <section class="card">
+        <form method="post" action="/">
+          {{template "fields" .}}
+          <div class="fields">
+            <label class="wide">落地草稿公钥<input readonly value="{{.DraftPublic}}" spellcheck="false"></label>
+            {{if ne .Public .DraftPublic}}<label class="wide">当前运行公钥<input readonly value="{{.Public}}"></label>{{end}}
+            <label>入口内网地址<input name="address" required value="{{.Draft.Address}}" spellcheck="false"></label>
+            <label>出口网卡<input name="wan" maxlength="15" value="{{.Draft.WAN}}" placeholder="eth0"></label>
+            <label>监听 IPv4<input name="wg-listen" value="{{or .Draft.Listen "0.0.0.0"}}"><small>由 nftables 按目的 IPv4 限制 WireGuard 入口。</small></label>
+            <label>监听 UDP 端口<input name="port" type="number" min="1024" max="65535" required value="{{.Draft.Port}}"></label>
+            <label>中转来源 IPv4<input name="relay" maxlength="15" value="{{.Draft.Relay}}" placeholder="203.0.113.10"></label>
+          </div>
+          <div class="actions"><button name="action" value="wg-save">保存并检查配置</button></div>
+        </form>
+        <form method="post" action="/" class="actions">
+          {{template "fields" .}}
+          <button class="quiet" name="action" value="wg-rotate" data-confirm="生成草稿密钥？启动后路由器必须换用新的落地公钥。">随机生成落地公钥</button>
+          <button name="action" value="wg-start" data-start {{if .Config.Enabled}}data-confirm="应用草稿会短暂中断现有 WireGuard 连接。继续？"{{end}}>启动配置</button>
+          {{if .Config.Enabled}}<button class="danger" name="action" value="wg-stop" data-confirm="停止严格线路？绑定设备会断网。">停止入站</button>{{end}}
+          <span class="pending" hidden role="status">正在启动…</span>
+        </form>
+      </section>
+      <section class="card">
+        <h3>Peer</h3>
+        <p class="entry-note">Peer 共用上面的监听地址、UDP 端口和中转来源。</p>
+        {{range .Draft.Peers}}
+        {{$t := index $.Health.Traffic .Key}}
+        <details class="peer"><summary>{{.Name}} · {{.Address}} {{if $t.Handshake}}· {{$t.Handshake}}{{end}}</summary>
+          <form method="post" action="/">
+            {{template "fields" $}}
+            <input type="hidden" name="old-key" value="{{.Key}}">
+            <div class="fields">
+              <label>设备名称<input name="name" maxlength="48" value="{{.Name}}"></label>
+              <label>隧道 IPv4<input name="peer-address" required value="{{.Address}}"></label>
+              <label>设备公钥<input name="key" maxlength="44" required value="{{.Key}}" spellcheck="false"></label>
+              <label>源 IPv4 CIDR<input name="sources" maxlength="640" value="{{.Sources}}"></label>
+            </div>
+            <div class="actions"><button name="action" value="wg-peer">保存并检查配置</button><button class="danger" name="action" value="wg-remove" data-confirm="从草稿删除此 Peer？">删除 Peer</button></div>
+          </form>
+        </details>
+        {{end}}
+        <details class="peer"><summary>新增 Peer</summary>
+          <form method="post" action="/">
+            {{template "fields" .}}
+            <div class="fields">
+              <label>设备名称<input name="name" maxlength="48" placeholder="留空自动生成"></label>
+              <label>隧道 IPv4<input name="peer-address" value="{{.NextPeer}}" placeholder="自动分配"></label>
+              <label>设备公钥<input name="key" maxlength="44" required spellcheck="false"></label>
+              <label>源 IPv4 CIDR<input name="sources" maxlength="640" placeholder="192.168.50.10/32"><small>每个地址填写 /32，多项以空格分隔。</small></label>
+            </div>
+            <div class="actions"><button name="action" value="wg-peer">保存并检查配置</button></div>
+          </form>
+        </details>
+      </section>
     </section>
   </main>
   {{else}}

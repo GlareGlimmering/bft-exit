@@ -31,30 +31,37 @@ var assets embed.FS
 var pageTemplate = template.Must(template.ParseFS(assets, "web/index.html"))
 
 type panel struct {
-	mu       sync.Mutex
-	config   configuration
-	net      network
-	stateDir string
-	admin    []byte
-	session  []byte
-	public   string
-	lastErr  string
-	vlessErr string
-	loginAt  time.Time
-	revision uint64
+	mu             sync.Mutex
+	config         configuration
+	net            network
+	stateDir       string
+	admin          []byte
+	session        []byte
+	public         string
+	lastErr        string
+	vlessErr       string
+	loginAt        time.Time
+	revision       uint64
+	draft          configuration
+	original       network
+	originalPublic string
 }
 
 type model struct {
-	Auth       bool
-	CSRF       string
-	Error      string
-	Public     string
-	Config     configuration
-	Health     health
-	VLESSUp    bool
-	Xray       bool
-	VLESSError string
-	Revision   uint64
+	Auth        bool
+	CSRF        string
+	Error       string
+	Public      string
+	Config      configuration
+	Health      health
+	VLESSUp     bool
+	Xray        bool
+	VLESSError  string
+	Revision    uint64
+	Draft       configuration
+	DraftPublic string
+	NextPeer    string
+	Notice      string
 }
 
 func main() {
@@ -147,6 +154,15 @@ func openPanel(dir string) (*panel, error) {
 	if err != nil {
 		return nil, err
 	}
+	p.original, p.originalPublic = p.net, p.public
+	p.net, p.public, err = p.wireguardIdentity(p.config)
+	if err != nil {
+		return nil, err
+	}
+	if err := p.readDraft(); err != nil {
+		p.draft = p.config
+		log.Printf("cannot read draft: %v", err)
+	}
 	return p, validate(p.config, p.public)
 }
 
@@ -218,7 +234,13 @@ func (p *panel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	// Same-origin form POSTs must retain their Origin for the CSRF check.
 	w.Header().Set("Referrer-Policy", "same-origin")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; script-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+	if r.Method == http.MethodGet && r.URL.Path == "/form.js" {
+		data, _ := assets.ReadFile("web/form.js")
+		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+		w.Write(data)
+		return
+	}
 	if r.Method == http.MethodGet && r.URL.Path == "/style.css" {
 		data, _ := assets.ReadFile("web/style.css")
 		w.Header().Set("Content-Type", "text/css; charset=utf-8")
@@ -226,8 +248,22 @@ func (p *panel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == http.MethodPost {
-		r.Body = http.MaxBytesReader(w, r.Body, 8<<10)
-		if err := r.ParseForm(); err != nil {
+		var err error
+		if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data;") {
+			if r.URL.Path != "/" || p.authenticated(r) == "" || !sameOrigin(r) {
+				http.Error(w, "Forbidden", http.StatusForbidden)
+				return
+			}
+			r.Body = http.MaxBytesReader(w, r.Body, 112<<10)
+			err = r.ParseMultipartForm(112 << 10)
+			if r.MultipartForm != nil {
+				defer r.MultipartForm.RemoveAll()
+			}
+		} else {
+			r.Body = http.MaxBytesReader(w, r.Body, 8<<10)
+			err = r.ParseForm()
+		}
+		if err != nil {
 			http.Error(w, "Malformed form", http.StatusBadRequest)
 			return
 		}
@@ -248,7 +284,18 @@ func (p *panel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		p.mu.Lock()
 		defer p.mu.Unlock()
-		p.render(w, http.StatusOK, p.page(session, p.lastErr))
+		data := p.page(session, p.lastErr)
+		switch r.URL.Query().Get("status") {
+		case "vless-start":
+			data.Notice = "普通入站已启动"
+		case "wg-start":
+			data.Notice = "WireGuard 入站已启动"
+		case "vless-stop", "wg-stop":
+			data.Notice = "入站已停止"
+		case "saved":
+			data.Notice = "草稿已保存，运行中的配置继续生效"
+		}
+		p.render(w, http.StatusOK, data)
 		return
 	}
 	if r.Method != http.MethodPost || session == "" || !sameOrigin(r) ||
@@ -267,14 +314,43 @@ func (p *panel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		p.render(w, http.StatusConflict, p.page(session, "配置已更新。请根据当前页面重新提交。"))
 		return
 	}
-	if err := p.update(r.PostForm); err != nil {
+	action := r.PostForm.Get("action")
+	if action == "vless-check" {
+		notice, err := p.portCheck()
+		data := p.page(session, "")
+		if err != nil {
+			data.Error = err.Error()
+		}
+		data.Notice = notice
+		p.render(w, http.StatusOK, data)
+		return
+	}
+	var err error
+	status := "saved"
+	switch action {
+	case "vless-save":
+		err = p.saveVLESS(r)
+	case "vless-delete":
+		next := p.draft
+		next.VLESS = vlessConfig{Port: defaultVLESSPort}
+		err = p.saveDraft(next)
+	case "wg-save", "wg-peer", "wg-remove", "wg-rotate":
+		err = p.saveWireGuard(r, action)
+	case "vless-start", "wg-start", "vless-stop", "wg-stop":
+		status = action
+		err = p.activate(strings.HasPrefix(action, "vless"), strings.HasSuffix(action, "start"))
+	default:
+		err = errors.New("未知操作")
+	}
+	if err != nil {
 		p.render(w, http.StatusBadRequest, p.page(session, err.Error()))
 		return
 	}
-	http.Redirect(w, r, "/", http.StatusSeeOther)
+	http.Redirect(w, r, "/?status="+status, http.StatusSeeOther)
 }
 
 func (p *panel) page(session, message string) model {
+	_, draftPublic, _ := p.wireguardIdentity(p.draft)
 	_, xrayErr := exec.LookPath("xray")
 	vlessUp := false
 	if p.config.VLESS.Enabled {
@@ -285,6 +361,7 @@ func (p *panel) page(session, message string) model {
 		Auth: true, CSRF: p.sign("csrf", session), Error: message, Public: p.public,
 		Config: p.config, Health: readHealth(p.config), Revision: p.revision,
 		VLESSUp: vlessUp, Xray: xrayErr == nil, VLESSError: p.vlessErr,
+		Draft: p.draft, DraftPublic: draftPublic, NextPeer: nextPeerAddress(p.draft),
 	}
 }
 
@@ -298,89 +375,4 @@ func (p *panel) render(w http.ResponseWriter, status int, data model) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
 	w.Write(output.Bytes())
-}
-
-func (p *panel) update(form url.Values) error {
-	next := p.config
-	next.Peers = append([]peer(nil), next.Peers...)
-	action := form.Get("action")
-	switch action {
-	case "vless":
-		return p.updateVLESS(form)
-	case "entry":
-		next.Port, _ = strconv.Atoi(form.Get("port"))
-		next.Address = strings.TrimSpace(form.Get("address"))
-		next.Relay = strings.TrimSpace(form.Get("relay"))
-		next.WAN = strings.TrimSpace(form.Get("wan"))
-		next.Enabled = form.Get("enabled") == "on"
-	case "add":
-		next.Peers = append(next.Peers, peer{
-			Name: strings.TrimSpace(form.Get("name")), Key: strings.TrimSpace(form.Get("key")),
-			Address: strings.TrimSpace(form.Get("peer-address")),
-			Sources: strings.Join(strings.Fields(form.Get("sources")), " "),
-		})
-	case "remove":
-		index := -1
-		for i, entry := range next.Peers {
-			if entry.Key == form.Get("key") {
-				index = i
-				break
-			}
-		}
-		if index < 0 {
-			return errors.New("该 Peer 已被移除")
-		}
-		next.Peers = append(next.Peers[:index], next.Peers[index+1:]...)
-	default:
-		return errors.New("未知操作")
-	}
-	if err := validate(next, p.public); err != nil {
-		return err
-	}
-	if err := p.net.apply(next); err != nil {
-		return p.rollback(err)
-	}
-	if err := writeConfig(p.stateDir, next); err != nil {
-		return p.rollback(err)
-	}
-	p.config = next
-	p.revision++
-	p.lastErr = ""
-	log.Printf("configuration applied: action=%s enabled=%t peers=%d", action, next.Enabled, len(next.Peers))
-	return nil
-}
-
-func (p *panel) updateVLESS(form url.Values) error {
-	vless, err := parseVLESS(form)
-	if err != nil {
-		return err
-	}
-	next := p.config
-	next.VLESS = vless
-	if err := writeConfig(p.stateDir, next); err != nil {
-		return err
-	}
-	if err := applyVLESS(p.stateDir, vless); err != nil {
-		if restoreErr := writeConfig(p.stateDir, p.config); restoreErr != nil {
-			p.vlessErr = fmt.Sprintf("VLESS 配置恢复失败：%v", restoreErr)
-			return errors.Join(err, errors.New(p.vlessErr))
-		}
-		return err
-	}
-	p.config = next
-	p.revision++
-	p.vlessErr = ""
-	log.Printf("VLESS configuration applied: enabled=%t, accounts=%d", vless.Enabled, len(vless.Users))
-	return nil
-}
-
-func (p *panel) rollback(cause error) error {
-	if err := p.net.apply(p.config); err != nil {
-		closed := p.net.apply(configuration{})
-		p.lastErr = fmt.Sprintf("应用失败，旧配置恢复失败：%v。关闭入口结果：%v。初始错误：%v", err, closed, cause)
-		log.Print(p.lastErr)
-		return errors.New(p.lastErr)
-	}
-	log.Printf("previous configuration restored after apply error: %v", cause)
-	return fmt.Errorf("应用失败，已恢复上次配置：%w", cause)
 }

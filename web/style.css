@@ -30,6 +30,19 @@ label { display: grid; align-content: start; gap: .4rem; font-size: .88rem; font
 input, textarea { font: inherit; min-width: 0; border: 1px solid #b4c8c0; border-radius: .35rem; padding: .65rem .62rem; color: inherit; background: #fbfdfc; }
 textarea { resize: vertical; }
 .entry-note { margin-bottom: 1rem; }
+.section-nav { display: flex; gap: 1rem; margin-bottom: 1.25rem; }
+.section-nav a { color: var(--accent); font-weight: 700; }
+.region { margin-bottom: 2rem; scroll-margin-top: 1rem; }
+.region h2 { font-size: 1.4rem; }
+.region h2 span { font-size: .9rem; color: var(--muted); margin-left: .5rem; }
+.wide { grid-column: 1 / -1; }
+.peer { border-top: 1px solid var(--line); padding: .8rem 0; }
+.peer form { margin-top: 1rem; }
+.notice { padding: .75rem; background: #e0f4ea; color: #135c49; margin-bottom: 1rem; }
+.pending:not([hidden]) { display: inline-flex; align-items: center; gap: .5rem; }
+.pending::before { content: ''; width: .8rem; height: .8rem; border: 2px solid #a4c9bd; border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .pending::before { animation: none; } }
 .public { margin-bottom: 1.15rem; max-width: 32rem; }
 .public input, code { font-family: ui-monospace, monospace; overflow-wrap: anywhere; }
 .actions { margin-top: 1rem; display: flex; gap: 1rem; align-items: center; justify-content: flex-end; flex-wrap: wrap; }
