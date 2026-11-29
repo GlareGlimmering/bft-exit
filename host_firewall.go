@@ -23,9 +23,9 @@ func hostRules(c configuration) string {
 		}
 		fmt.Fprintf(&b, "add rule inet filter %s ip saddr %s%s tcp dport %d accept\n",
 			hostInput, entry.RelayIPv4, destination, entry.Port)
-		// Reject other sources before evaluation reaches a broader host allowance.
-		fmt.Fprintf(&b, "add rule inet filter %s%s tcp dport %d drop\n",
-			hostInput, destination, entry.Port)
+		// Reject other external sources while leaving local TLS health checks to the host policy.
+		fmt.Fprintf(&b, "add rule inet filter %s iifname != %q%s tcp dport %d drop\n",
+			hostInput, "lo", destination, entry.Port)
 	}
 	if c.Enabled {
 		destination := ""

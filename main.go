@@ -130,11 +130,12 @@ func start(dir, address string, args []string) error {
 		p.lastErr = errors.Join(err, p.net.apply(configuration{})).Error()
 		log.Printf("startup configuration: %s", p.lastErr)
 	}
+	// Replace stale ingress rules before probing a locally bound TLS listener.
+	p.reconcileFirewallLocked()
 	if err := applyVLESS(dir, p.config.VLESS, p.config.SharedTLS); err != nil {
 		p.vlessErr = err.Error()
 		log.Printf("startup VLESS: %s", p.vlessErr)
 	}
-	p.reconcileFirewallLocked()
 	done := make(chan struct{})
 	defer close(done)
 	go p.watchFirewall(done)

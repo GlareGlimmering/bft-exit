@@ -58,6 +58,8 @@ A future ordinary route can use Hysteria 2 over QUIC/UDP between the relay and e
 
 Independent WireGuard UDP ports per peer are deferred for discussion. Existing peers use a shared interface port. Optional dedicated interfaces will need coordinated relay targets, return routes, NAT, and source-scoped UDP rules.
 
+Fresh-install firewall integration is deferred. The installer should keep nftables running, preserve the host's existing SSH port and access rules, and validate the resulting policy before applying it.
+
 ## Public address display
 
 Set BFT_EXIT_PUBLIC_IPV4 in /etc/default/bft-exit and restart the panel once. Use the IPv4 assigned by the provider, including when the host interface only has a private address. The management header masks the last three octets and copies the full address on click. The public address is only rendered after sign-in.
