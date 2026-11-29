@@ -29,6 +29,7 @@ type tlsFiles struct {
 }
 
 type vlessConfig struct {
+	RelayIPv4 string   `json:"relayIPv4,omitempty"`
 	UseShared bool     `json:"useShared,omitempty"`
 	ID        string   `json:"id,omitempty"`
 	Name      string   `json:"name,omitempty"`
@@ -41,6 +42,9 @@ type vlessConfig struct {
 }
 
 func (v vlessConfig) validate() error {
+	if v.RelayIPv4 != "" && !validRelay(v.RelayIPv4) {
+		return errors.New("中转来源须为有效 IPv4 地址")
+	}
 	if v.Listen != "" {
 		addr, err := netip.ParseAddr(v.Listen)
 		if err != nil || !addr.Is4() {

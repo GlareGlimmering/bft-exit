@@ -51,6 +51,7 @@ type panel struct {
 	session        []byte
 	public         string
 	lastErr        string
+	firewallErr    string
 	vlessErr       string
 	loginAt        time.Time
 	revision       uint64
@@ -59,21 +60,22 @@ type panel struct {
 }
 
 type model struct {
-	Auth          bool
-	CSRF          string
-	Error         string
-	Public        string
-	Config        configuration
-	Health        health
-	VLESSUp       bool
-	Xray          bool
-	VLESSError    string
-	Revision      uint64
-	CandidateUUID string
-	UUIDProof     string
-	Tab           string
-	InboundForms  []vlessConfig
-	Notice        string
+	Auth           bool
+	CSRF           string
+	Error          string
+	Public         string
+	Config         configuration
+	Health         health
+	FirewallStatus string
+	VLESSUp        bool
+	Xray           bool
+	VLESSError     string
+	Revision       uint64
+	CandidateUUID  string
+	UUIDProof      string
+	Tab            string
+	InboundForms   []vlessConfig
+	Notice         string
 }
 
 func main() {
@@ -123,6 +125,10 @@ func start(dir, address string, args []string) error {
 		p.vlessErr = err.Error()
 		log.Printf("startup VLESS: %s", p.vlessErr)
 	}
+	p.reconcileFirewallLocked()
+	done := make(chan struct{})
+	defer close(done)
+	go p.watchFirewall(done)
 	srv := &http.Server{
 		Handler: p, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second,
 		IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10,
@@ -372,7 +378,7 @@ func (p *panel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (p *panel) page(session, tab, message string) model {
 	data := model{
 		Tab: tab, Auth: true, CSRF: p.sign("csrf", session), Error: message,
-		Public: p.public, Config: p.config, Revision: p.revision,
+		Public: p.public, Config: p.config, Revision: p.revision, FirewallStatus: p.firewallErr,
 	}
 	if tab == "wireguard" {
 		data.Health = readHealth(p.config)

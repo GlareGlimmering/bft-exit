@@ -59,6 +59,7 @@ func (p *panel) saveVLESS(r *http.Request) error {
 		return errors.New("入站已变更，请刷新页面")
 	}
 	v.Name = strings.TrimSpace(form.Get("vless-name"))
+	v.RelayIPv4 = strings.TrimSpace(form.Get("vless-relay"))
 	v.Listen = strings.TrimSpace(form.Get("vless-listen"))
 	v.Port, _ = strconv.Atoi(form.Get("vless-port"))
 	if len(v.Users) == 0 || form.Get("rotate-uuid") == "1" {
@@ -303,6 +304,9 @@ func (p *panel) applyConfig(next configuration, ordinary bool) error {
 		return errors.Join(err, writeConfig(p.stateDir, p.config))
 	}
 	p.config, p.net, p.public = next, newNetwork, public
+	if p.stateDir == defaultStateDir {
+		p.reconcileFirewallLocked()
+	}
 	p.revision++
 	if ordinary {
 		p.vlessErr = ""
