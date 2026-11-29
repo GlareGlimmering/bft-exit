@@ -12,6 +12,7 @@ RestartSec=3s
 StateDirectory=bft-exit
 StateDirectoryMode=0700
 UMask=0077
+EnvironmentFile=-/etc/default/bft-exit
 Environment=PATH=/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 NoNewPrivileges=yes
 CapabilityBoundingSet=CAP_NET_ADMIN

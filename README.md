@@ -56,6 +56,10 @@ Applying a WireGuard entry or peer change recreates the owned interface. This ca
 
 A future ordinary route can use Hysteria 2 over QUIC/UDP between the relay and exit, with a private CA to verify the exit certificate and a separate random credential per relay. The local-to-relay leg keeps its current Hysteria 2 configuration. Implementation is deferred until the current routes complete end-to-end acceptance.
 
+## Public address display
+
+Set BFT_EXIT_PUBLIC_IPV4 in /etc/default/bft-exit and restart the panel once. Use the IPv4 assigned by the provider, including when the host interface only has a private address. The management header masks the last three octets and copies the full address on click. The public address is only rendered after sign-in.
+
 ## Host firewall integration
 
 For nftables hosts using an existing `inet filter` table with default-drop chains, add the following regular chains once, inside that table:
@@ -69,4 +73,6 @@ For nftables hosts using an existing `inet filter` table with default-drop chain
 
 In the existing `input` base chain add `jump bft_exit_input`. In the existing `forward` base chain add `jump bft_exit_forward`. Place each jump after any mandatory deny rules and before the final drop or reject. Keep both chains in the persistent host configuration and reserve their contents for BFT Exit. Validate the host configuration with `sudo nft -c -f /etc/nftables.conf` before reloading it. Keep SSH and general firewall rules in the host configuration.
 
-Enter the relay source IPv4 on each ordinary inbound in the panel to manage its TCP allowance. WireGuard takes its UDP and forwarding allowances from the peer configuration. Remove any redundant manual allowances for those entries after confirming the managed rules work. Provider firewalls remain separate. BFT Exit checks for missing rules every five seconds and can restore its NAT table without recreating a healthy WireGuard interface or restarting Xray.
+Enter the relay source IPv4 when adding or editing each ordinary inbound. Managed IPv4 listeners accept only that source. Put the BFT input jump before any broad port allow rules. Legacy enabled listeners retain their settings until edited. WireGuard takes its UDP and forwarding allowances from the peer configuration. Remove any redundant manual allowances for those entries after confirming the managed rules work. Provider firewalls remain separate. BFT Exit checks for missing rules every five seconds and can restore its NAT table without recreating a healthy WireGuard interface or restarting Xray.
+
+WireGuard listens once per interface. Independent peer ports are a separate multi-interface feature. Existing peers share the configured port, with source IPv4 filtering and peer public-key authentication.

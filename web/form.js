@@ -50,6 +50,19 @@ document.querySelector('[data-copy-key]')?.addEventListener('click', async () =>
   status.hidden = false;
 });
 
+const ipCopy = document.querySelector('[data-copy-ip]');
+ipCopy?.addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText(ipCopy.dataset.copyIp);
+    const label = ipCopy.textContent;
+    ipCopy.textContent = '已复制';
+    ipCopy.disabled = true;
+    setTimeout(() => { ipCopy.textContent = label; ipCopy.disabled = false; }, 1800);
+  } catch (_) {
+    window.prompt('请复制公网 IPv4', ipCopy.dataset.copyIp);
+  }
+});
+
 document.addEventListener('submit', async event => {
   const button = event.submitter;
   if (!button) return;

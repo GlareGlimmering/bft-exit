@@ -18,6 +18,7 @@ func TestManagedFirewallRules(t *testing.T) {
 	rules := hostRules(c)
 	for _, rule := range []string{
 		"ip saddr 203.0.113.20 tcp dport 8443 accept",
+		"tcp dport 8443 drop",
 		"ip saddr 203.0.113.10 udp dport 51820 accept",
 		"ip saddr 192.168.50.10/32 accept",
 		"ip daddr 192.168.50.10/32 ct state established,related accept",

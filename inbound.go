@@ -60,6 +60,9 @@ func (p *panel) saveVLESS(r *http.Request) error {
 	}
 	v.Name = strings.TrimSpace(form.Get("vless-name"))
 	v.RelayIPv4 = strings.TrimSpace(form.Get("vless-relay"))
+	if !validRelay(v.RelayIPv4) {
+		return errors.New("请填写中转机的来源 IPv4")
+	}
 	v.Listen = strings.TrimSpace(form.Get("vless-listen"))
 	v.Port, _ = strconv.Atoi(form.Get("vless-port"))
 	if len(v.Users) == 0 || form.Get("rotate-uuid") == "1" {
@@ -266,6 +269,9 @@ func (p *panel) changeVLESS(id, action string) error {
 	case "vless-delete":
 		next.VLESS = slices.Delete(next.VLESS, index, index+1)
 	case "vless-start", "vless-stop":
+		if action == "vless-start" && !validRelay(next.VLESS[index].RelayIPv4) {
+			return errors.New("请先编辑入站并填写中转机的来源 IPv4")
+		}
 		next.VLESS[index].Enabled = action == "vless-start"
 	}
 	return p.applyConfig(next, true)

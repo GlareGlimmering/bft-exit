@@ -12,10 +12,13 @@
   <header><div class="shell masthead">
     <a href="/" class="brand"><img src="/logo.svg?v={{assetRevision}}" alt="" width="40" height="40"> BFT <span>Exit</span></a>
     {{if .Auth}}
+    <div class="entry-controls">
+    {{if .PublicIPv4}}<button type="button" class="quiet" data-copy-ip="{{.PublicIPv4}}" title="复制完整公网 IPv4">本机 IP：{{.MaskedIPv4}}</button>{{end}}
     <form method="post" action="/">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
       <button class="quiet" name="action" value="logout">退出</button>
     </form>
+    </div>
     {{end}}
   </div></header>
   {{if .Auth}}
@@ -93,7 +96,7 @@
             <label class="wide">名称<input name="vless-name" required maxlength="48" value="{{.Name}}"></label>
             <label>监听 IPv4<input name="vless-listen" required value="{{.ListenAddress}}"></label>
             <label>TCP 端口<input name="vless-port" type="number" min="1024" max="65535" required value="{{.Port}}"></label>
-            <label class="wide">中转来源 IPv4<input name="vless-relay" maxlength="15" value="{{.RelayIPv4}}"><small>填写后由已接入的宿主防火墙自动放行。留空沿用宿主机已有规则。</small></label>
+            <label class="wide">中转来源 IPv4<input name="vless-relay" maxlength="15" required value="{{.RelayIPv4}}"><small>入站仅接受此中转 IPv4。</small></label>
             <div class="wide uuid-field">
               <label>UUID<input readonly data-current-uuid value="{{if .Users}}{{index .Users 0}}{{else}}{{$.CandidateUUID}}{{end}}" spellcheck="false"></label>
               <input type="hidden" name="rotate-uuid" value="0">

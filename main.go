@@ -15,6 +15,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"os/exec"
@@ -47,6 +48,7 @@ type panel struct {
 	config         configuration
 	net            network
 	stateDir       string
+	publicIPv4     string
 	admin          []byte
 	session        []byte
 	public         string
@@ -64,6 +66,8 @@ type model struct {
 	CSRF           string
 	Error          string
 	Public         string
+	PublicIPv4     string
+	MaskedIPv4     string
 	Config         configuration
 	Health         health
 	FirewallStatus string
@@ -108,10 +112,15 @@ func start(dir, address string, args []string) error {
 	if err != nil || !net.ParseIP(host).IsLoopback() || port == "" {
 		return errors.New("HTTP listener must use a numeric loopback address and port")
 	}
+	publicIPv4 := strings.TrimSpace(os.Getenv("BFT_EXIT_PUBLIC_IPV4"))
+	if publicIPv4 != "" && !validRelay(publicIPv4) {
+		return errors.New("BFT_EXIT_PUBLIC_IPV4 must be a valid unicast IPv4 address")
+	}
 	p, err := openPanel(dir)
 	if err != nil {
 		return err
 	}
+	p.publicIPv4 = publicIPv4
 	listener, err := net.Listen("tcp", address)
 	if err != nil {
 		return err
@@ -379,6 +388,11 @@ func (p *panel) page(session, tab, message string) model {
 	data := model{
 		Tab: tab, Auth: true, CSRF: p.sign("csrf", session), Error: message,
 		Public: p.public, Config: p.config, Revision: p.revision, FirewallStatus: p.firewallErr,
+	}
+	if addr, err := netip.ParseAddr(p.publicIPv4); err == nil && addr.Is4() {
+		data.PublicIPv4 = addr.String()
+		prefix, _, _ := strings.Cut(data.PublicIPv4, ".")
+		data.MaskedIPv4 = prefix + ".×.×.×"
 	}
 	if tab == "wireguard" {
 		data.Health = readHealth(p.config)
