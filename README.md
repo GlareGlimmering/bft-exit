@@ -58,7 +58,11 @@ A future ordinary route can use Hysteria 2 over QUIC/UDP between the relay and e
 
 Independent WireGuard UDP ports per peer are deferred for discussion. Existing peers use a shared interface port. Optional dedicated interfaces will need coordinated relay targets, return routes, NAT, and source-scoped UDP rules.
 
-Fresh-install firewall integration is deferred. The installer should keep nftables running, preserve the host's existing SSH port and access rules, and validate the resulting policy before applying it.
+Fresh-install firewall initialization is deferred:
+
+- Standardize on nftables regardless of the VPS's previous firewall setup. Warn that installation replaces the existing firewall policy. Put a prominent warning in the README and show the warning in red in the installer before making changes.
+- Detect the active SSH listening port where possible. If detection fails or is ambiguous, require the operator to enter the SSH port. Installation must stop before changing the firewall if it cannot determine a valid port.
+- Preserve access on the confirmed SSH port, validate the replacement ruleset before applying it, and keep nftables enabled and running.
 
 ## Public address display
 
