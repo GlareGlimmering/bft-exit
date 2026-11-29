@@ -150,12 +150,12 @@ func TestOrdinaryListenerPreservesLegacyWireGuardState(t *testing.T) {
 	if p.config.VLESS.Port != 8443 || p.config.VLESS.Enabled {
 		t.Fatal("legacy settings must default to a disabled ordinary listener")
 	}
-	next := p.draft
+	next := p.config
 	next.VLESS.Port = 9443
-	if err := p.saveDraft(next); err != nil {
+	if err := p.applyConfig(next, true); err != nil {
 		t.Fatal(err)
 	}
-	if err := p.activate(true, true); err == nil {
+	if err := p.setEnabled(true, true); err == nil {
 		t.Fatal("unexpected startup without saved credentials")
 	}
 	saved, err := loadConfig(dir)
@@ -163,7 +163,40 @@ func TestOrdinaryListenerPreservesLegacyWireGuardState(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !saved.Enabled || saved.Port != 51900 || saved.Address != "10.78.0.1/24" || saved.Relay != "203.0.113.10" ||
-		saved.VLESS.Port != 8443 || saved.VLESS.Enabled || p.draft.VLESS.Port != 9443 {
-		t.Fatal("draft must preserve active WireGuard and VLESS settings")
+		saved.VLESS.Port != 9443 || saved.VLESS.Enabled || p.config.VLESS.Enabled {
+		t.Fatal("ordinary changes or failed startup changed the active WireGuard settings")
+	}
+}
+
+func TestSavedInboundDetails(t *testing.T) {
+	dir := t.TempDir()
+	if err := initState(dir); err != nil {
+		t.Fatal(err)
+	}
+	p, err := openPanel(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := p.config
+	next.VLESS.Users = []string{newUUID()}
+	if err := p.applyConfig(next, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "draft.json"), []byte(`{"port":51999,"vless":{"port":9443}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	p, err = openPanel(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	p.render(w, http.StatusOK, p.page("test-session", ""))
+	for _, expected := range []string{next.VLESS.Users[0], "查看入站信息", "编辑入站", `value="vless-start"`, `value="wg-start"`} {
+		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), expected) {
+			t.Fatalf("saved entry missing %q", expected)
+		}
+	}
+	if p.config.Port != next.Port || p.config.VLESS.Port != next.VLESS.Port {
+		t.Fatal("legacy draft replaced the active configuration")
 	}
 }

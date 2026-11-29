@@ -42,7 +42,6 @@ type panel struct {
 	vlessErr       string
 	loginAt        time.Time
 	revision       uint64
-	draft          configuration
 	original       network
 	originalPublic string
 }
@@ -58,8 +57,6 @@ type model struct {
 	Xray          bool
 	VLESSError    string
 	Revision      uint64
-	Draft         configuration
-	DraftPublic   string
 	CandidateUUID string
 	UUIDProof     string
 	Notice        string
@@ -159,10 +156,6 @@ func openPanel(dir string) (*panel, error) {
 	p.net, p.public, err = p.wireguardIdentity(p.config)
 	if err != nil {
 		return nil, err
-	}
-	if err := p.readDraft(); err != nil {
-		p.draft = p.config
-		log.Printf("cannot read draft: %v", err)
 	}
 	return p, validate(p.config, p.public)
 }
@@ -300,7 +293,9 @@ func (p *panel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case "vless-stop", "wg-stop":
 			data.Notice = "入站已停止"
 		case "saved":
-			data.Notice = "草稿已保存，运行中的配置继续生效"
+			data.Notice = "配置已保存"
+		case "vless-delete":
+			data.Notice = "普通入站已删除"
 		}
 		p.render(w, http.StatusOK, data)
 		return
@@ -328,14 +323,15 @@ func (p *panel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "vless-save":
 		err = p.saveVLESS(r)
 	case "vless-delete":
-		next := p.draft
+		status = action
+		next := p.config
 		next.VLESS = vlessConfig{Port: defaultVLESSPort}
-		err = p.saveDraft(next)
+		err = p.applyConfig(next, true)
 	case "wg-save", "wg-peer", "wg-remove", "wg-rotate":
 		err = p.saveWireGuard(r, action)
 	case "vless-start", "wg-start", "vless-stop", "wg-stop":
 		status = action
-		err = p.activate(strings.HasPrefix(action, "vless"), strings.HasSuffix(action, "start"))
+		err = p.setEnabled(strings.HasPrefix(action, "vless"), strings.HasSuffix(action, "start"))
 	default:
 		err = errors.New("未知操作")
 	}
@@ -347,7 +343,17 @@ func (p *panel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (p *panel) page(session, message string) model {
-	_, draftPublic, _ := p.wireguardIdentity(p.draft)
+	config := p.config
+	if config.WAN == "" {
+		routes, _ := run("ip", "", "-4", "route", "show", "default")
+		fields := strings.Fields(routes)
+		for i := 0; i+1 < len(fields); i++ {
+			if fields[i] == "dev" {
+				config.WAN = fields[i+1]
+				break
+			}
+		}
+	}
 	candidate := newUUID()
 	_, xrayErr := exec.LookPath("xray")
 	vlessUp := false
@@ -357,9 +363,9 @@ func (p *panel) page(session, message string) model {
 	}
 	return model{
 		Auth: true, CSRF: p.sign("csrf", session), Error: message, Public: p.public,
-		Config: p.config, Health: readHealth(p.config), Revision: p.revision,
+		Config: config, Health: readHealth(p.config), Revision: p.revision,
 		VLESSUp: vlessUp, Xray: xrayErr == nil, VLESSError: p.vlessErr,
-		Draft: p.draft, DraftPublic: draftPublic, CandidateUUID: candidate, UUIDProof: p.uuidProof(candidate),
+		CandidateUUID: candidate, UUIDProof: p.uuidProof(candidate),
 	}
 }
 

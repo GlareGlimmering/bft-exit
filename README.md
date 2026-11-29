@@ -36,18 +36,18 @@ For public management, configure a Cloudflare Tunnel published route with servic
    sudo install -m 0600 exit-key.pem /var/lib/bft-exit/vless.key
    ```
 
-2. In **普通入站**, choose the host IPv4 and a free TCP port (default `8443`). Upload both PEM files together or use the previously supplied pair. The panel generates a read-only UUID for a new entry. Use the rotation button to replace that UUID in the draft. Select **保存并检查配置** to validate and save a draft. Select **启动配置** to apply it. Allow the TCP port from the relay at the host and provider firewalls.
+2. In **普通入站**, choose the host IPv4 and a free TCP port (default `8443`). Upload both PEM files together or use the previously supplied pair. The panel generates a read-only UUID for a new entry. Use the rotation button to replace that UUID. Select **保存** to apply the configuration. Creating the first ordinary listener starts it. Edits preserve the listener switch setting. Allow the TCP port from the relay at the host and provider firewalls.
 3. On the relay, configure the exit address and port, the matching UUID and TLS server name, and keep certificate verification enabled. Choose TCP (RAW) with TLS and leave the VLESS flow empty.
 
-The panel starts its own `bft-exit-vless.service` from the preinstalled binary. Save a new certificate pair or rotate the UUID in the draft, then start the configuration to apply it. To remove the ordinary listener, stop the running entry and delete its draft. Verify TCP reachability from the relay separately.
+The panel starts its own `bft-exit-vless.service` from the preinstalled binary. Save a new certificate pair or rotate the UUID, then start the configuration to apply it. To remove the ordinary listener, stop the running entry and delete its draft. Verify TCP reachability from the relay separately.
 
 ## Run an experiment
 
 1. On the dedicated host, persist IPv4 forwarding with `printf 'net.ipv4.ip_forward=1\n' | sudo tee /etc/sysctl.d/90-bft-exit.conf`, then run `sudo sysctl -p /etc/sysctl.d/90-bft-exit.conf`.
 2. In the panel, set the uplink and UDP listener. The exit private tunnel address is retained by the panel.
 3. Register the device's public key, a tunnel IPv4 address in the exit subnet, and the additional private source addresses as individual `/32` entries. Keep device private keys at the devices.
-4. Save and check the draft, then start it. Configure the client and relay with the exit port and public key. Check the latest handshake and send a request to a controlled observation host. If rotating the exit key, distribute the draft public key and coordinate the startup with the client.
+4. Save the configuration and turn on the WireGuard entry. Saving edits to a running entry applies them immediately. Configure the client and relay with the exit port and public key. Check the latest handshake and send a request to a controlled observation host. If rotating the exit key, coordinate the key replacement with the client.
 
 The service owns the `bft-exit` interface and the `inet bft_exit` firewall table. A separate host firewall must permit the relevant input and forwarded traffic. A panel table marked as loaded does not establish that forwarding succeeds through other host or provider rules. Firewall reloads that flush the full ruleset remove this service's table. Reapply the entry after such a reload.
 
-Applying a WireGuard entry or peer change recreates the owned interface. This can briefly interrupt existing connections and resets the displayed session counters. The saved settings in `/var/lib/bft-exit` are reapplied at startup. Back up that directory privately. It contains management and data-plane credentials. To stop both listeners and remove the live WireGuard interface and rules, use `sudo systemctl disable --now bft-exit`.
+Applying a WireGuard entry or peer change recreates the owned interface. This can briefly interrupt existing connections and resets the displayed session counters. Upgrades use the previously active configuration. Legacy draft.json files are retained for reference. The saved settings in `/var/lib/bft-exit` are reapplied at startup. Back up that directory privately. It contains management and data-plane credentials. To stop both listeners and remove the live WireGuard interface and rules, use `sudo systemctl disable --now bft-exit`.

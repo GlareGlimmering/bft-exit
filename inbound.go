@@ -5,54 +5,14 @@ import (
 	"crypto/hmac"
 	"crypto/rand"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/netip"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 )
-
-func (p *panel) readDraft() error {
-	p.draft = p.config
-	p.draft.VLESS.Enabled = false
-	p.draft.Enabled = false
-	if p.draft.WAN == "" {
-		routes, _ := run("ip", "", "-4", "route", "show", "default")
-		fields := strings.Fields(routes)
-		for i := 0; i+1 < len(fields); i++ {
-			if fields[i] == "dev" {
-				p.draft.WAN = fields[i+1]
-				break
-			}
-		}
-	}
-	data, err := os.ReadFile(filepath.Join(p.stateDir, "draft.json"))
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	return json.Unmarshal(data, &p.draft)
-}
-
-func (p *panel) saveDraft(next configuration) error {
-	data, err := json.MarshalIndent(next, "", "  ")
-	if err != nil {
-		return err
-	}
-	if err := writePrivateFile(filepath.Join(p.stateDir, "draft.json"), data); err != nil {
-		return err
-	}
-	p.draft = next
-	p.revision++
-	return nil
-}
 
 func (p *panel) wireguardIdentity(c configuration) (network, string, error) {
 	if c.WGKey == "" {
@@ -87,14 +47,14 @@ func uploaded(r *http.Request, name string) ([]byte, error) {
 
 func (p *panel) saveVLESS(r *http.Request) error {
 	form := r.PostForm
-	v := p.draft.VLESS
-	v.Enabled = true
+	v := p.config.VLESS
+	v.Enabled = v.Enabled || len(v.Users) == 0
 	v.Listen = strings.TrimSpace(form.Get("vless-listen"))
 	v.Port, _ = strconv.Atoi(form.Get("vless-port"))
 	if len(v.Users) == 0 || form.Get("rotate-uuid") == "1" {
 		uuid, proof := form.Get("candidate-uuid"), form.Get("candidate-proof")
 		if !uuidPattern.MatchString(uuid) || !hmac.Equal([]byte(proof), []byte(p.uuidProof(uuid))) {
-			return errors.New("UUID 草稿已失效，请刷新页面")
+			return errors.New("UUID 校验已失效，请刷新页面")
 		}
 		users := append([]string(nil), v.Users...)
 		if len(users) == 0 {
@@ -118,19 +78,21 @@ func (p *panel) saveVLESS(r *http.Request) error {
 	if len(cert) > 0 {
 		v.Cert, v.Key = cert, key
 	}
-	if err := v.validate(); err != nil {
-		return err
+	if !v.Enabled {
+		if err := v.validate(); err != nil {
+			return err
+		}
+		data, _, err := vlessRuntimeConfig(p.stateDir, v)
+		if err != nil {
+			return err
+		}
+		if err := checkXrayConfig(data); err != nil {
+			return err
+		}
 	}
-	data, _, err := vlessRuntimeConfig(p.stateDir, v)
-	if err != nil {
-		return err
-	}
-	if err := checkXrayConfig(data); err != nil {
-		return err
-	}
-	next := p.draft
+	next := p.config
 	next.VLESS = v
-	return p.saveDraft(next)
+	return p.applyConfig(next, true)
 }
 
 func (p *panel) uuidProof(uuid string) string {
@@ -166,7 +128,7 @@ func nextPeerAddress(c configuration) string {
 
 func (p *panel) saveWireGuard(r *http.Request, action string) error {
 	form := r.PostForm
-	next := p.draft
+	next := p.config
 	next.Peers = append([]peer(nil), next.Peers...)
 	if action == "wg-save" {
 		next.Port, _ = strconv.Atoi(form.Get("port"))
@@ -215,23 +177,7 @@ func (p *panel) saveWireGuard(r *http.Request, action string) error {
 		}
 		next.Peers = append(next.Peers[:index], next.Peers[index+1:]...)
 	}
-	_, public, err := p.wireguardIdentity(next)
-	if err != nil {
-		return err
-	}
-	if err := validate(next, public); err != nil {
-		return err
-	}
-	if next.WAN != "" {
-		_, table, err := checkOwnership()
-		if err != nil {
-			return err
-		}
-		if _, err := run("nft", firewall(next, table), "-c", "-f", "-"); err != nil {
-			return err
-		}
-	}
-	return p.saveDraft(next)
+	return p.applyConfig(next, false)
 }
 
 func peerIndex(entries []peer, key string) int {
@@ -243,26 +189,25 @@ func peerIndex(entries []peer, key string) int {
 	return -1
 }
 
-func (p *panel) activate(ordinary, enabled bool) error {
+func (p *panel) setEnabled(ordinary, enabled bool) error {
 	next := p.config
-	oldNetwork, newNetwork := p.net, p.net
-	public := p.public
-	apply := func() error { return applyVLESS(p.stateDir, next.VLESS) }
-	var err error
 	if ordinary {
-		if enabled {
-			if !p.draft.VLESS.Enabled && len(p.draft.VLESS.Users) == 0 {
-				return errors.New("请先保存普通入站配置")
-			}
-			next.VLESS = p.draft.VLESS
-		}
 		next.VLESS.Enabled = enabled
 	} else {
-		if enabled {
-			next = p.draft
-			next.VLESS = p.config.VLESS
-		}
 		next.Enabled = enabled
+	}
+	return p.applyConfig(next, ordinary)
+}
+
+func (p *panel) applyConfig(next configuration, ordinary bool) error {
+	newNetwork, public := p.net, p.public
+	apply := func() error { return applyVLESS(p.stateDir, next.VLESS) }
+	if ordinary {
+		if err := next.VLESS.validate(); err != nil {
+			return err
+		}
+	} else {
+		var err error
 		newNetwork, public, err = p.wireguardIdentity(next)
 		if err != nil {
 			return err
@@ -271,8 +216,11 @@ func (p *panel) activate(ordinary, enabled bool) error {
 			return err
 		}
 		apply = func() error {
+			if !next.Enabled && !p.config.Enabled {
+				return nil
+			}
 			if err := newNetwork.apply(next); err != nil {
-				return errors.Join(err, oldNetwork.apply(p.config))
+				return errors.Join(err, p.net.apply(p.config))
 			}
 			return nil
 		}

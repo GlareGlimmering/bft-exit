@@ -29,6 +29,9 @@ p, small, dt { color: var(--muted); }
 label { display: grid; align-content: start; gap: .4rem; font-size: .88rem; font-weight: 650; }
 input, textarea { font: inherit; min-width: 0; border: 1px solid #b4c8c0; border-radius: .35rem; padding: .65rem .62rem; color: inherit; background: #fbfdfc; }
 textarea { resize: vertical; }
+.entry-controls { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; }
+.entry-controls button { margin-top: 0; }
+.entry-note label, .firewall-help { margin-top: .65rem; }
 .entry-note { margin-bottom: 1rem; }
 .brand { display: inline-flex; align-items: center; gap: .4rem; }
 .brand img { display: block; margin-right: .15rem; }
