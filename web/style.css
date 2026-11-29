@@ -11,6 +11,17 @@
 body { margin: 0; }
 header { background: #112c2a; color: #fff; }
 .shell { max-width: 72rem; margin: auto; padding-inline: clamp(1rem, 4vw, 2.5rem); }
+.top-nav { display: flex; gap: 1rem; border-bottom: 1px solid var(--line); }
+.top-nav a { color: var(--muted); text-decoration: none; padding: .85rem .5rem; border-bottom: 2px solid transparent; }
+.top-nav a[aria-current] { color: var(--accent); border-color: var(--accent); font-weight: 700; }
+.inbound-list { padding: 0; }
+.inbound-list th, .inbound-list td { padding: .75rem 1rem; vertical-align: middle; white-space: nowrap; }
+.inbound-list tbody tr:last-child > * { border-bottom: 0; }
+.entry-name { padding: 0; background: transparent; color: var(--accent); text-align: start; font-weight: 700; }
+.entry-name:hover { text-decoration: underline; }
+dialog.entry-editor { inset: 0 0 0 auto; width: min(37rem, 100%); max-width: 100%; height: 100dvh; max-height: none; margin: 0; border-radius: .65rem 0 0 .65rem; }
+.editor-heading { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; gap: 1rem; }
+.editor-heading h2 { margin: 0; }
 .masthead { min-height: 4rem; display: flex; justify-content: space-between; align-items: center; }
 .brand { color: inherit; text-decoration: none; font-size: 1.25rem; font-weight: 750; letter-spacing: .025em; }
 .brand span { color: #8be0c7; }
@@ -31,7 +42,6 @@ input, textarea { font: inherit; min-width: 0; border: 1px solid #b4c8c0; border
 textarea { resize: vertical; }
 .entry-controls { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; }
 .entry-controls button { margin-top: 0; }
-.entry-note label, .firewall-help { margin-top: .65rem; }
 .entry-note { margin-bottom: 1rem; }
 .brand { display: inline-flex; align-items: center; gap: .4rem; }
 .brand img { display: block; margin-right: .15rem; }

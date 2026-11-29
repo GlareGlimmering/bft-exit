@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -47,8 +48,17 @@ func uploaded(r *http.Request, name string) ([]byte, error) {
 
 func (p *panel) saveVLESS(r *http.Request) error {
 	form := r.PostForm
-	v := p.config.VLESS
-	v.Enabled = v.Enabled || len(v.Users) == 0
+	next := p.config
+	next.VLESS = slices.Clone(next.VLESS)
+	id := form.Get("inbound-id")
+	index := vlessIndex(next.VLESS, id)
+	v := vlessConfig{Enabled: true}
+	if index >= 0 {
+		v = next.VLESS[index]
+	} else if id != "" {
+		return errors.New("入站已变更，请刷新页面")
+	}
+	v.Name = strings.TrimSpace(form.Get("vless-name"))
 	v.Listen = strings.TrimSpace(form.Get("vless-listen"))
 	v.Port, _ = strconv.Atoi(form.Get("vless-port"))
 	if len(v.Users) == 0 || form.Get("rotate-uuid") == "1" {
@@ -90,8 +100,12 @@ func (p *panel) saveVLESS(r *http.Request) error {
 			return err
 		}
 	}
-	next := p.config
-	next.VLESS = v
+	if index < 0 {
+		v.ID = v.Users[0]
+		next.VLESS = append(next.VLESS, v)
+	} else {
+		next.VLESS[index] = v
+	}
 	return p.applyConfig(next, true)
 }
 
@@ -189,21 +203,31 @@ func peerIndex(entries []peer, key string) int {
 	return -1
 }
 
-func (p *panel) setEnabled(ordinary, enabled bool) error {
+func vlessIndex(entries []vlessConfig, id string) int {
+	return slices.IndexFunc(entries, func(entry vlessConfig) bool { return entry.ID == id })
+}
+
+func (p *panel) changeVLESS(id, action string) error {
 	next := p.config
-	if ordinary {
-		next.VLESS.Enabled = enabled
-	} else {
-		next.Enabled = enabled
+	next.VLESS = slices.Clone(next.VLESS)
+	index := vlessIndex(next.VLESS, id)
+	if index < 0 {
+		return errors.New("入站已变更，请刷新页面")
 	}
-	return p.applyConfig(next, ordinary)
+	switch action {
+	case "vless-delete":
+		next.VLESS = slices.Delete(next.VLESS, index, index+1)
+	case "vless-start", "vless-stop":
+		next.VLESS[index].Enabled = action == "vless-start"
+	}
+	return p.applyConfig(next, true)
 }
 
 func (p *panel) applyConfig(next configuration, ordinary bool) error {
 	newNetwork, public := p.net, p.public
 	apply := func() error { return applyVLESS(p.stateDir, next.VLESS) }
 	if ordinary {
-		if err := next.VLESS.validate(); err != nil {
+		if err := validateVLESS(next.VLESS); err != nil {
 			return err
 		}
 	} else {

@@ -70,6 +70,18 @@ func TestVLESSConfig(t *testing.T) {
 		len(inbound.Settings.Clients) != 1 || inbound.Settings.Clients[0].ID != fixtureUUID {
 		t.Fatal("generated listener must use TLS and the configured UUID and port")
 	}
+	second := entry
+	second.Port = 9443
+	second.Users = []string{newUUID()}
+	combined, leaves, err := combinedVLESSConfig(dir, []vlessConfig{entry, second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(combined, &generated); err != nil || len(generated.Inbounds) != 2 || len(leaves) != 2 ||
+		generated.Inbounds[0].Port != 8443 || generated.Inbounds[1].Port != 9443 ||
+		generated.Inbounds[1].Settings.Clients[0].ID != second.Users[0] {
+		t.Fatal("combined runtime config did not preserve both entries")
+	}
 	if xray, err := exec.LookPath("xray"); err == nil {
 		testXrayListener(t, xray, dir, entry, certPEM)
 	}
@@ -134,12 +146,13 @@ func testXrayListener(t *testing.T, xray, dir string, entry vlessConfig, certPEM
 	}
 }
 
-func TestOrdinaryListenerPreservesLegacyWireGuardState(t *testing.T) {
+func TestOrdinaryListenerMigrationAndRowOperations(t *testing.T) {
 	dir := t.TempDir()
 	if err := initState(dir); err != nil {
 		t.Fatal(err)
 	}
-	legacy := `{"enabled":true,"port":51900,"address":"10.78.0.1/24","relay":"203.0.113.10","wan":"eth0"}`
+	firstID, secondID := newUUID(), newUUID()
+	legacy := `{"enabled":true,"port":51900,"address":"10.78.0.1/24","relay":"203.0.113.10","wan":"eth0","vless":{"port":8443,"users":["` + firstID + `"]}}`
 	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(legacy), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -147,56 +160,47 @@ func TestOrdinaryListenerPreservesLegacyWireGuardState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.config.VLESS.Port != 8443 || p.config.VLESS.Enabled {
-		t.Fatal("legacy settings must default to a disabled ordinary listener")
+	if len(p.config.VLESS) != 1 || p.config.VLESS[0].ID != firstID || p.config.VLESS[0].Port != 8443 {
+		t.Fatal("legacy listener did not migrate")
 	}
 	next := p.config
-	next.VLESS.Port = 9443
+	next.VLESS = append(next.VLESS, vlessConfig{ID: secondID, Name: "Second", Port: 9443, Users: []string{secondID}})
 	if err := p.applyConfig(next, true); err != nil {
 		t.Fatal(err)
 	}
-	if err := p.setEnabled(true, true); err == nil {
-		t.Fatal("unexpected startup without saved credentials")
+	conflict := next.VLESS[1]
+	conflict.Port, conflict.Listen = 8443, "127.0.0.1"
+	if validateVLESS([]vlessConfig{next.VLESS[0], conflict}) == nil {
+		t.Fatal("a wildcard listener overlapped a specific address on the same port")
+	}
+	if err := p.changeVLESS(secondID, "vless-start"); err == nil || p.config.VLESS[1].Enabled {
+		t.Fatal("failed startup replaced the saved configuration")
+	}
+	w := httptest.NewRecorder()
+	p.render(w, http.StatusOK, p.page("test-session", ""))
+	for _, expected := range []string{firstID, secondID, "新增入站", "编辑", `value="vless-start"`} {
+		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), expected) {
+			t.Fatalf("ordinary page missing %q", expected)
+		}
+	}
+	if strings.Contains(w.Body.String(), `id="wireguard"`) {
+		t.Fatal("ordinary page rendered the WireGuard section")
+	}
+	w = httptest.NewRecorder()
+	page := p.page("test-session", "")
+	page.Tab = "wireguard"
+	p.render(w, http.StatusOK, page)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `id="wireguard"`) || strings.Contains(w.Body.String(), secondID) {
+		t.Fatal("WireGuard navigation did not isolate the sections")
+	}
+	if err := p.changeVLESS(secondID, "vless-delete"); err != nil {
+		t.Fatal(err)
 	}
 	saved, err := loadConfig(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !saved.Enabled || saved.Port != 51900 || saved.Address != "10.78.0.1/24" || saved.Relay != "203.0.113.10" ||
-		saved.VLESS.Port != 9443 || saved.VLESS.Enabled || p.config.VLESS.Enabled {
-		t.Fatal("ordinary changes or failed startup changed the active WireGuard settings")
-	}
-}
-
-func TestSavedInboundDetails(t *testing.T) {
-	dir := t.TempDir()
-	if err := initState(dir); err != nil {
-		t.Fatal(err)
-	}
-	p, err := openPanel(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	next := p.config
-	next.VLESS.Users = []string{newUUID()}
-	if err := p.applyConfig(next, true); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "draft.json"), []byte(`{"port":51999,"vless":{"port":9443}}`), 0600); err != nil {
-		t.Fatal(err)
-	}
-	p, err = openPanel(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	w := httptest.NewRecorder()
-	p.render(w, http.StatusOK, p.page("test-session", ""))
-	for _, expected := range []string{next.VLESS.Users[0], "查看入站信息", "编辑入站", `value="vless-start"`, `value="wg-start"`} {
-		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), expected) {
-			t.Fatalf("saved entry missing %q", expected)
-		}
-	}
-	if p.config.Port != next.Port || p.config.VLESS.Port != next.VLESS.Port {
-		t.Fatal("legacy draft replaced the active configuration")
+	if !saved.Enabled || saved.Port != 51900 || len(saved.VLESS) != 1 || saved.VLESS[0].ID != firstID {
+		t.Fatal("deleting the selected row changed an unrelated listener")
 	}
 }

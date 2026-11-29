@@ -19,6 +19,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -59,6 +60,8 @@ type model struct {
 	Revision      uint64
 	CandidateUUID string
 	UUIDProof     string
+	Tab           string
+	InboundForms  []vlessConfig
 	Notice        string
 }
 
@@ -284,7 +287,10 @@ func (p *panel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		p.mu.Lock()
 		defer p.mu.Unlock()
-		data := p.page(session, p.lastErr)
+		data := p.page(session, "")
+		if r.URL.Query().Get("tab") == "wireguard" {
+			data.Tab, data.Error = "wireguard", p.lastErr
+		}
 		switch r.URL.Query().Get("status") {
 		case "vless-start":
 			data.Notice = "普通入站已启动"
@@ -312,34 +318,43 @@ func (p *panel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	action := r.PostForm.Get("action")
+	tab := "ordinary"
+	if strings.HasPrefix(action, "wg-") {
+		tab = "wireguard"
+	}
+	renderError := func(code int, message string) {
+		data := p.page(session, message)
+		data.Tab = tab
+		p.render(w, code, data)
+	}
 	if r.PostForm.Get("revision") != strconv.FormatUint(p.revision, 10) {
-		p.render(w, http.StatusConflict, p.page(session, "配置已更新。请根据当前页面重新提交。"))
+		renderError(http.StatusConflict, "配置已更新，请刷新后再提交。")
 		return
 	}
-	action := r.PostForm.Get("action")
 	var err error
 	status := "saved"
 	switch action {
 	case "vless-save":
 		err = p.saveVLESS(r)
-	case "vless-delete":
+	case "vless-delete", "vless-start", "vless-stop":
 		status = action
-		next := p.config
-		next.VLESS = vlessConfig{Port: defaultVLESSPort}
-		err = p.applyConfig(next, true)
+		err = p.changeVLESS(r.PostForm.Get("inbound-id"), action)
 	case "wg-save", "wg-peer", "wg-remove", "wg-rotate":
 		err = p.saveWireGuard(r, action)
-	case "vless-start", "wg-start", "vless-stop", "wg-stop":
+	case "wg-start", "wg-stop":
 		status = action
-		err = p.setEnabled(strings.HasPrefix(action, "vless"), strings.HasSuffix(action, "start"))
+		next := p.config
+		next.Enabled = action == "wg-start"
+		err = p.applyConfig(next, false)
 	default:
 		err = errors.New("未知操作")
 	}
 	if err != nil {
-		p.render(w, http.StatusBadRequest, p.page(session, err.Error()))
+		renderError(http.StatusBadRequest, err.Error())
 		return
 	}
-	http.Redirect(w, r, "/?status="+status, http.StatusSeeOther)
+	http.Redirect(w, r, "/?tab="+tab+"&status="+status, http.StatusSeeOther)
 }
 
 func (p *panel) page(session, message string) model {
@@ -357,11 +372,20 @@ func (p *panel) page(session, message string) model {
 	candidate := newUUID()
 	_, xrayErr := exec.LookPath("xray")
 	vlessUp := false
-	if p.config.VLESS.Enabled {
+	if len(p.config.VLESS) > 0 {
 		_, err := run("systemctl", "", "is-active", "--quiet", vlessUnit)
 		vlessUp = err == nil
 	}
+	used := make(map[int]bool)
+	for _, entry := range config.VLESS {
+		used[entry.Port] = true
+	}
+	port := defaultVLESSPort
+	for used[port] {
+		port++
+	}
 	return model{
+		Tab: "ordinary", InboundForms: append(slices.Clone(config.VLESS), vlessConfig{Port: port}),
 		Auth: true, CSRF: p.sign("csrf", session), Error: message, Public: p.public,
 		Config: config, Health: readHealth(p.config), Revision: p.revision,
 		VLESSUp: vlessUp, Xray: xrayErr == nil, VLESSError: p.vlessErr,

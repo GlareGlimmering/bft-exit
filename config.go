@@ -20,15 +20,15 @@ const interfaceName = "bft-exit"
 var validInterface = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,14}$`)
 
 type configuration struct {
-	Enabled bool        `json:"enabled"`
-	Port    int         `json:"port"`
-	Relay   string      `json:"relay"`
-	WAN     string      `json:"wan"`
-	Address string      `json:"address"`
-	Peers   []peer      `json:"peers"`
-	VLESS   vlessConfig `json:"vless"`
-	Listen  string      `json:"listen,omitempty"`
-	WGKey   string      `json:"wgKey,omitempty"`
+	Enabled bool          `json:"enabled"`
+	Port    int           `json:"port"`
+	Relay   string        `json:"relay"`
+	WAN     string        `json:"wan"`
+	Address string        `json:"address"`
+	Peers   []peer        `json:"peers"`
+	VLESS   []vlessConfig `json:"ordinaryInbounds,omitempty"`
+	Listen  string        `json:"listen,omitempty"`
+	WGKey   string        `json:"wgKey,omitempty"`
 }
 
 type peer struct {
@@ -170,13 +170,23 @@ func writePrivateFile(path string, data []byte) error {
 }
 
 func loadConfig(dir string) (configuration, error) {
-	c := configuration{VLESS: vlessConfig{Port: defaultVLESSPort}}
+	var c struct {
+		configuration
+		Legacy vlessConfig `json:"vless"`
+	}
 	data, err := os.ReadFile(filepath.Join(dir, "config.json"))
 	if err != nil {
-		return c, err
+		return c.configuration, err
 	}
-	err = json.Unmarshal(data, &c)
-	return c, err
+	if err := json.Unmarshal(data, &c); err != nil {
+		return c.configuration, err
+	}
+	if len(c.VLESS) == 0 && len(c.Legacy.Users) > 0 {
+		c.Legacy.ID = c.Legacy.Users[0]
+		c.Legacy.Name = "普通入站"
+		c.VLESS = []vlessConfig{c.Legacy}
+	}
+	return c.configuration, validateVLESS(c.VLESS)
 }
 
 func initState(dir string) error {
@@ -217,7 +227,6 @@ func initState(dir string) error {
 	if _, err := os.Stat(filepath.Join(dir, "config.json")); errors.Is(err, os.ErrNotExist) {
 		return writeConfig(dir, configuration{
 			Port: 51820, Address: "10.77.0.1/24",
-			VLESS: vlessConfig{Port: defaultVLESSPort},
 		})
 	} else {
 		return err

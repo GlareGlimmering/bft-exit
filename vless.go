@@ -24,6 +24,8 @@ const defaultVLESSPort = 8443
 var uuidPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
 type vlessConfig struct {
+	ID      string   `json:"id,omitempty"`
+	Name    string   `json:"name,omitempty"`
 	Enabled bool     `json:"enabled"`
 	Port    int      `json:"port"`
 	Users   []string `json:"users,omitempty"`
@@ -53,6 +55,57 @@ func (v vlessConfig) validate() error {
 		seen[id] = true
 	}
 	return nil
+}
+
+func validateVLESS(entries []vlessConfig) error {
+	if len(entries) > 64 {
+		return errors.New("最多可添加 64 个普通入站")
+	}
+	ids := make(map[string]bool)
+	for i, v := range entries {
+		if !uuidPattern.MatchString(v.ID) || ids[v.ID] || v.Name == "" || len([]rune(v.Name)) > 48 {
+			return errors.New("普通入站标识无效或名称须为 1–48 个字符")
+		}
+		ids[v.ID] = true
+		if err := v.validate(); err != nil {
+			return err
+		}
+		for _, other := range entries[:i] {
+			a, b := v.ListenAddress(), other.ListenAddress()
+			if v.Port == other.Port && (a == b || a == "0.0.0.0" || b == "0.0.0.0") {
+				return fmt.Errorf("%s 与 %s 的监听地址和端口冲突", v.Name, other.Name)
+			}
+		}
+	}
+	return nil
+}
+
+func combinedVLESSConfig(dir string, entries []vlessConfig) ([]byte, [][]byte, error) {
+	var config map[string]json.RawMessage
+	var listeners []json.RawMessage
+	var leaves [][]byte
+	for _, entry := range entries {
+		data, leaf, err := vlessRuntimeConfig(dir, entry)
+		if err != nil {
+			return nil, nil, fmt.Errorf("%s：%w", entry.Name, err)
+		}
+		if err := json.Unmarshal(data, &config); err != nil {
+			return nil, nil, err
+		}
+		var inbound []json.RawMessage
+		if err := json.Unmarshal(config["inbounds"], &inbound); err != nil {
+			return nil, nil, err
+		}
+		listeners = append(listeners, inbound...)
+		leaves = append(leaves, leaf)
+	}
+	encoded, err := json.Marshal(listeners)
+	if err != nil {
+		return nil, nil, err
+	}
+	config["inbounds"] = encoded
+	data, err := json.Marshal(config)
+	return data, leaves, err
 }
 
 func vlessRuntimeConfig(dir string, v vlessConfig) ([]byte, []byte, error) {
@@ -132,19 +185,25 @@ func checkXrayConfig(data []byte) error {
 	return nil
 }
 
-func applyVLESS(dir string, v vlessConfig) error {
+func applyVLESS(dir string, entries []vlessConfig) error {
+	var active []vlessConfig
+	for _, v := range entries {
+		if v.Enabled {
+			active = append(active, v)
+		}
+	}
 	activePath := filepath.Join(dir, "xray.json")
 	previous, err := os.ReadFile(activePath)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	if !v.Enabled && previous == nil {
+	if len(active) == 0 && previous == nil {
 		return nil
 	}
 	if dir != defaultStateDir {
 		return errors.New("VLESS 服务要求使用 /var/lib/bft-exit 状态目录")
 	}
-	if !v.Enabled {
+	if len(active) == 0 {
 		if _, err := run("systemctl", "", "stop", vlessUnit); err != nil {
 			return err
 		}
@@ -153,10 +212,7 @@ func applyVLESS(dir string, v vlessConfig) error {
 		}
 		return nil
 	}
-	if err := v.validate(); err != nil {
-		return err
-	}
-	data, leaf, err := vlessRuntimeConfig(dir, v)
+	data, leaves, err := combinedVLESSConfig(dir, active)
 	if err != nil {
 		return err
 	}
@@ -169,8 +225,10 @@ func applyVLESS(dir string, v vlessConfig) error {
 	if _, err := run("systemctl", "", "restart", vlessUnit); err != nil {
 		return restoreVLESS(activePath, previous, err)
 	}
-	if err := waitVLESS(v, leaf); err != nil {
-		return restoreVLESS(activePath, previous, err)
+	for i, entry := range active {
+		if err := waitVLESS(entry, leaves[i]); err != nil {
+			return restoreVLESS(activePath, previous, fmt.Errorf("%s：%w", entry.Name, err))
+		}
 	}
 	return nil
 }

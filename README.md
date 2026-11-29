@@ -36,7 +36,7 @@ For public management, configure a Cloudflare Tunnel published route with servic
    sudo install -m 0600 exit-key.pem /var/lib/bft-exit/vless.key
    ```
 
-2. In **普通入站**, choose the host IPv4 and a free TCP port (default `8443`). Upload both PEM files together or use the previously supplied pair. The panel generates a read-only UUID for a new entry. Use the rotation button to replace that UUID. Select **保存** to apply the configuration. Creating the first ordinary listener starts it. Edits preserve the listener switch setting. Allow the TCP port from the relay at the host and provider firewalls.
+2. Open **普通入站** and choose **新增入站**. Enter a name, then choose the host IPv4 and a free TCP port (default `8443`). Upload both PEM files together or use the previously supplied pair. The panel generates a read-only UUID for a new entry. Use the rotation button to replace that UUID. Select **保存** to apply the configuration. Each new ordinary entry starts on save. Each row has its own switch and opens its editor when selected. Edits preserve the listener switch setting. Allow the TCP port from the relay at the host and provider firewalls.
 3. On the relay, configure the exit address and port, the matching UUID and TLS server name, and keep certificate verification enabled. Choose TCP (RAW) with TLS and leave the VLESS flow empty.
 
 The panel starts its own `bft-exit-vless.service` from the preinstalled binary. Save a new certificate pair or rotate the UUID, then start the configuration to apply it. To remove the ordinary listener, stop the running entry and delete its draft. Verify TCP reachability from the relay separately.
