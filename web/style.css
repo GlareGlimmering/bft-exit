@@ -19,7 +19,13 @@ header { background: #112c2a; color: #fff; }
 .inbound-list tbody tr:last-child > * { border-bottom: 0; }
 .entry-name { padding: 0; background: transparent; color: var(--accent); text-align: start; font-weight: 700; }
 .entry-name:hover { text-decoration: underline; }
-dialog.entry-editor { inset: 0 0 0 auto; width: min(37rem, 100%); max-width: 100%; height: 100dvh; max-height: none; margin: 0; border-radius: .65rem 0 0 .65rem; }
+dialog.entry-editor[open] { animation: dialog-in .16s ease-out; }
+@keyframes dialog-in {
+  from { opacity: 0; transform: translateY(.35rem) scale(.99); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@media (prefers-reduced-motion: reduce) { dialog.entry-editor[open] { animation: none; } }
+[hidden] { display: none !important; }
 .editor-heading { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; gap: 1rem; }
 .editor-heading h2 { margin: 0; }
 .masthead { min-height: 4rem; display: flex; justify-content: space-between; align-items: center; }
@@ -38,7 +44,7 @@ p, small, dt { color: var(--muted); }
 .card { margin-bottom: 1rem; padding: clamp(1rem, 3vw, 1.5rem); }
 .fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .85rem 1rem; }
 label { display: grid; align-content: start; gap: .4rem; font-size: .88rem; font-weight: 650; }
-input, textarea { font: inherit; min-width: 0; border: 1px solid #b4c8c0; border-radius: .35rem; padding: .65rem .62rem; color: inherit; background: #fbfdfc; }
+input, select, textarea { font: inherit; min-width: 0; border: 1px solid #b4c8c0; border-radius: .35rem; padding: .65rem .62rem; color: inherit; background: #fbfdfc; }
 textarea { resize: vertical; }
 .entry-controls { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; }
 .entry-controls button { margin-top: 0; }

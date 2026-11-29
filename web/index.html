@@ -26,7 +26,12 @@
   <main class="shell">
     <div class="heading">
       <h1>{{if eq .Tab "wireguard"}}WireGuard 入站{{else}}普通入站{{end}}</h1>
-      {{if eq .Tab "ordinary"}}<button type="button" data-open-dialog="ordinary-">新增入站</button>{{end}}
+      {{if eq .Tab "ordinary"}}
+      <div class="entry-controls">
+        <button type="button" class="quiet" data-open-dialog="shared-tls">证书管理</button>
+        <button type="button" data-open-dialog="ordinary-">新增入站</button>
+      </div>
+      {{end}}
     </div>
     {{if .Error}}<p class="alert" role="alert">{{.Error}}</p>{{end}}
     {{if .Health.Error}}<p class="alert" role="status">{{.Health.Error}}</p>{{end}}
@@ -35,6 +40,22 @@
     <section class="region" id="vless">
       {{if not .Xray}}<p class="alert" role="status">未找到预装的 Xray。</p>{{end}}
       {{if .VLESSError}}<p class="alert" role="status">{{.VLESSError}}</p>{{end}}
+      <dialog class="entry-editor" id="shared-tls" aria-labelledby="shared-tls-title">
+        <div class="editor-heading">
+          <h2 id="shared-tls-title">共享证书</h2>
+          <button type="button" class="quiet" data-close-dialog aria-label="关闭">×</button>
+        </div>
+        <p class="entry-note">{{if .Config.SharedTLS}}已上传。替换后，使用共享证书的入站会自动更新。{{else}}上传后，可在普通入站中选择使用这套证书。{{end}}</p>
+        <form data-dialog-form method="post" action="/" enctype="multipart/form-data">
+          {{template "fields" .}}
+          <div class="fields">
+            <label>TLS 证书<input name="vless-cert" type="file" accept=".crt,.pem" required></label>
+            <label>TLS 私钥<input name="vless-key" type="file" accept=".pem,.key" required></label>
+          </div>
+          <p class="alert" hidden role="alert"></p>
+          <div class="actions"><button type="button" class="quiet" data-close-dialog>取消</button><button name="action" value="tls-save">保存</button></div>
+        </form>
+      </dialog>
       <div class="card inbound-list table-wrap">
         <table aria-label="普通入站">
           <thead><tr><th scope="col">名称</th><th scope="col">监听地址</th><th scope="col">协议</th><th scope="col">状态</th><th scope="col">操作</th></tr></thead>
@@ -79,8 +100,18 @@
               {{if .Users}}<button type="button" class="quiet" data-rotate-uuid>随机轮换</button>{{end}}
             </div>
             {{range $i, $uuid := .Users}}{{if $i}}<label class="wide">兼容 UUID<input readonly value="{{$uuid}}" spellcheck="false"></label>{{end}}{{end}}
-            <label>TLS 证书<input name="vless-cert" type="file" accept=".crt,.pem"></label>
-            <label>TLS 私钥<input name="vless-key" type="file" accept=".pem,.key"></label>
+            <label class="wide">证书来源
+              <select name="tls-source" data-tls-source>
+                <option value="shared" {{if or .UseShared (and (not .ID) $.Config.SharedTLS)}}selected{{end}}>共享证书{{if not $.Config.SharedTLS}}（尚未上传）{{end}}</option>
+                <option value="custom" {{if or (and .Cert (not .UseShared)) (and (not .ID) (not $.Config.SharedTLS))}}selected{{end}}>自定义证书</option>
+                {{if and .ID (not .UseShared) (not .Cert)}}<option value="legacy" selected>保留服务器上的原证书</option>{{end}}
+              </select>
+            </label>
+            <div class="fields wide" data-tls-custom {{if or .UseShared (and (not .ID) $.Config.SharedTLS) (and .ID (not .Cert))}}hidden{{end}}>
+              <label>TLS 证书<input name="vless-cert" type="file" accept=".crt,.pem" {{if not .Cert}}data-tls-required{{end}}></label>
+              <label>TLS 私钥<input name="vless-key" type="file" accept=".pem,.key" {{if not .Cert}}data-tls-required{{end}}></label>
+              {{if .Cert}}<small class="wide">留空则保留已上传的自定义证书。</small>{{end}}
+            </div>
           </div>
           <p class="alert" hidden role="alert"></p>
           <div class="actions"><button type="button" class="quiet" data-close-dialog>取消</button><button name="action" value="vless-save">保存</button></div>
@@ -91,13 +122,13 @@
     {{else}}
     <section class="region" id="wireguard">
       <dl class="status">
-        <div><dt>入口</dt><dd>{{if .Health.Up}}在线 · {{.Config.Port}}/UDP{{else}}已停止{{end}}</dd></div>
+        <div><dt>入口</dt><dd>{{if .Health.Up}}在线 · {{.Config.Port}}/UDP{{else if .Config.Enabled}}未运行{{else}}待配置{{end}}</dd></div>
         <div><dt>防火墙</dt><dd>{{if .Health.Guard}}已加载{{else}}未加载{{end}}</dd></div>
         <div><dt>IPv4 转发</dt><dd>{{if .Health.Forward}}已启用{{else}}未启用{{end}}</dd></div>
         <div><dt>Peer 数量</dt><dd>{{len .Config.Peers}}</dd></div>
       </dl>
       <section class="card">
-        <label class="wide">落地公钥<input readonly value="{{.Public}}" spellcheck="false"></label>
+        <label class="wide">落地公钥<input readonly value="{{.Public}}" spellcheck="false" id="wg-public-key"></label>
         <p class="entry-note">{{or .Config.Listen "0.0.0.0"}}:{{.Config.Port}} · {{.Config.Address}} · {{.Config.WAN}}</p>
         <button type="button" data-open-dialog="wg-editor">编辑入口</button>
         <dialog class="entry-editor" id="wg-editor" aria-labelledby="wg-editor-title">
@@ -115,8 +146,8 @@
         <form method="post" action="/" class="actions">
           {{template "fields" .}}
           <button class="quiet" name="action" value="wg-rotate" data-confirm="立即更换落地公钥？路由器必须同步换用新公钥。">随机生成落地公钥</button>
-          <button class="quiet" name="action" value="wg-{{if .Config.Enabled}}stop{{else}}start{{end}}" role="switch" aria-label="WireGuard 入站" aria-checked="{{.Config.Enabled}}" data-start>{{if .Config.Enabled}}已开启 · 关闭{{else}}已关闭 · 开启{{end}}</button>
-          <span class="pending" hidden role="status">正在切换…</span>
+          <button type="button" class="quiet" data-copy-key>复制公钥</button>
+          <span data-copy-status role="status" hidden></span>
         </form>
       </section>
       <section class="card">

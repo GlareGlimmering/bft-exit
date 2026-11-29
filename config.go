@@ -20,15 +20,16 @@ const interfaceName = "bft-exit"
 var validInterface = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,14}$`)
 
 type configuration struct {
-	Enabled bool          `json:"enabled"`
-	Port    int           `json:"port"`
-	Relay   string        `json:"relay"`
-	WAN     string        `json:"wan"`
-	Address string        `json:"address"`
-	Peers   []peer        `json:"peers"`
-	VLESS   []vlessConfig `json:"ordinaryInbounds,omitempty"`
-	Listen  string        `json:"listen,omitempty"`
-	WGKey   string        `json:"wgKey,omitempty"`
+	Enabled   bool          `json:"enabled"`
+	Port      int           `json:"port"`
+	Relay     string        `json:"relay"`
+	WAN       string        `json:"wan"`
+	Address   string        `json:"address"`
+	Peers     []peer        `json:"peers"`
+	VLESS     []vlessConfig `json:"ordinaryInbounds,omitempty"`
+	SharedTLS *tlsFiles     `json:"sharedTLS,omitempty"`
+	Listen    string        `json:"listen,omitempty"`
+	WGKey     string        `json:"wgKey,omitempty"`
 }
 
 type peer struct {

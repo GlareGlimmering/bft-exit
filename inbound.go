@@ -74,25 +74,40 @@ func (p *panel) saveVLESS(r *http.Request) error {
 		}
 		v.Users = users
 	}
-	cert, err := uploaded(r, "vless-cert")
-	if err != nil {
-		return err
-	}
-	key, err := uploaded(r, "vless-key")
-	if err != nil {
-		return err
-	}
-	if (len(cert) == 0) != (len(key) == 0) {
-		return errors.New("请同时上传证书和私钥")
-	}
-	if len(cert) > 0 {
-		v.Cert, v.Key = cert, key
+	switch form.Get("tls-source") {
+	case "shared":
+		if next.SharedTLS == nil {
+			return errors.New("请先在证书管理中上传共享证书和私钥")
+		}
+		v.UseShared = true
+	case "custom":
+		files, err := uploadTLSFiles(r)
+		if err != nil {
+			return err
+		}
+		if len(files.Cert) > 0 {
+			v.Cert, v.Key = files.Cert, files.Key
+		}
+		if len(v.Cert) == 0 {
+			return errors.New("请上传此入站的证书和私钥")
+		}
+		v.UseShared = false
+	case "legacy":
+		if index < 0 || v.UseShared || len(v.Cert) > 0 {
+			return errors.New("请选择证书来源")
+		}
+	default:
+		return errors.New("请选择证书来源")
 	}
 	if !v.Enabled {
 		if err := v.validate(); err != nil {
 			return err
 		}
-		data, _, err := vlessRuntimeConfig(p.stateDir, v)
+		entry, err := v.withShared(next.SharedTLS)
+		if err != nil {
+			return err
+		}
+		data, _, err := vlessRuntimeConfig(p.stateDir, entry)
 		if err != nil {
 			return err
 		}
@@ -106,6 +121,37 @@ func (p *panel) saveVLESS(r *http.Request) error {
 	} else {
 		next.VLESS[index] = v
 	}
+	return p.applyConfig(next, true)
+}
+
+func uploadTLSFiles(r *http.Request) (tlsFiles, error) {
+	cert, err := uploaded(r, "vless-cert")
+	if err != nil {
+		return tlsFiles{}, err
+	}
+	key, err := uploaded(r, "vless-key")
+	if err != nil {
+		return tlsFiles{}, err
+	}
+	if (len(cert) == 0) != (len(key) == 0) {
+		return tlsFiles{}, errors.New("请同时上传证书和私钥")
+	}
+	return tlsFiles{Cert: cert, Key: key}, nil
+}
+
+func (p *panel) saveSharedTLS(r *http.Request) error {
+	files, err := uploadTLSFiles(r)
+	if err != nil {
+		return err
+	}
+	if len(files.Cert) == 0 {
+		return errors.New("请上传共享证书和私钥")
+	}
+	if _, err := checkTLSFiles(files); err != nil {
+		return err
+	}
+	next := p.config
+	next.SharedTLS = &files
 	return p.applyConfig(next, true)
 }
 
@@ -191,6 +237,7 @@ func (p *panel) saveWireGuard(r *http.Request, action string) error {
 		}
 		next.Peers = append(next.Peers[:index], next.Peers[index+1:]...)
 	}
+	next.Enabled = wireGuardEnabled(next)
 	return p.applyConfig(next, false)
 }
 
@@ -225,7 +272,7 @@ func (p *panel) changeVLESS(id, action string) error {
 
 func (p *panel) applyConfig(next configuration, ordinary bool) error {
 	newNetwork, public := p.net, p.public
-	apply := func() error { return applyVLESS(p.stateDir, next.VLESS) }
+	apply := func() error { return applyVLESS(p.stateDir, next.VLESS, next.SharedTLS) }
 	if ordinary {
 		if err := validateVLESS(next.VLESS); err != nil {
 			return err

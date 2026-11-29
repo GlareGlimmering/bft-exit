@@ -108,7 +108,7 @@ func start(dir, address string, args []string) error {
 		p.lastErr = errors.Join(err, p.net.apply(configuration{})).Error()
 		log.Printf("startup configuration: %s", p.lastErr)
 	}
-	if err := applyVLESS(dir, p.config.VLESS); err != nil {
+	if err := applyVLESS(dir, p.config.VLESS, p.config.SharedTLS); err != nil {
 		p.vlessErr = err.Error()
 		log.Printf("startup VLESS: %s", p.vlessErr)
 	}
@@ -118,6 +118,10 @@ func start(dir, address string, args []string) error {
 	}
 	log.Printf("bft-exit listening on %s", listener.Addr())
 	return srv.Serve(listener)
+}
+
+func wireGuardEnabled(c configuration) bool {
+	return c.Enabled || (c.WAN != "" && len(c.Peers) > 0)
 }
 
 func openPanel(dir string) (*panel, error) {
@@ -155,6 +159,7 @@ func openPanel(dir string) (*panel, error) {
 	if err != nil {
 		return nil, err
 	}
+	p.config.Enabled = wireGuardEnabled(p.config)
 	p.original, p.originalPublic = p.net, p.public
 	p.net, p.public, err = p.wireguardIdentity(p.config)
 	if err != nil {
@@ -294,9 +299,7 @@ func (p *panel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Query().Get("status") {
 		case "vless-start":
 			data.Notice = "普通入站已启动"
-		case "wg-start":
-			data.Notice = "WireGuard 入站已启动"
-		case "vless-stop", "wg-stop":
+		case "vless-stop":
 			data.Notice = "入站已停止"
 		case "saved":
 			data.Notice = "配置已保存"
@@ -335,6 +338,8 @@ func (p *panel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var err error
 	status := "saved"
 	switch action {
+	case "tls-save":
+		err = p.saveSharedTLS(r)
 	case "vless-save":
 		err = p.saveVLESS(r)
 	case "vless-delete", "vless-start", "vless-stop":
@@ -342,11 +347,6 @@ func (p *panel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		err = p.changeVLESS(r.PostForm.Get("inbound-id"), action)
 	case "wg-save", "wg-peer", "wg-remove", "wg-rotate":
 		err = p.saveWireGuard(r, action)
-	case "wg-start", "wg-stop":
-		status = action
-		next := p.config
-		next.Enabled = action == "wg-start"
-		err = p.applyConfig(next, false)
 	default:
 		err = errors.New("未知操作")
 	}

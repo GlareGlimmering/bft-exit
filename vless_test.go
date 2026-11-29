@@ -7,6 +7,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
+	"mime/multipart"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -48,6 +49,37 @@ func TestVLESSConfig(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	p := &panel{stateDir: dir}
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	for field, data := range map[string][]byte{"vless-cert": certPEM, "vless-key": keyPEM} {
+		part, err := writer.CreateFormFile(field, field+".pem")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := part.Write(data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/", &body)
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	if err := req.ParseMultipartForm(112 << 10); err != nil {
+		t.Fatal(err)
+	}
+	defer req.MultipartForm.RemoveAll()
+	if err := p.saveSharedTLS(req); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := loadConfig(dir)
+	if err != nil || saved.SharedTLS == nil || !bytes.Equal(saved.SharedTLS.Cert, certPEM) {
+		t.Fatal("uploaded shared certificate was not persisted")
+	}
+	if _, err := checkTLSFiles(tlsFiles{Cert: certPEM, Key: []byte("invalid")}); err == nil {
+		t.Fatal("invalid shared key was accepted")
+	}
 	data, leaf, err := vlessRuntimeConfig(dir, entry)
 	if err != nil || len(leaf) == 0 {
 		t.Fatalf("VLESS config generation failed: %v", err)
@@ -73,6 +105,14 @@ func TestVLESSConfig(t *testing.T) {
 	second := entry
 	second.Port = 9443
 	second.Users = []string{newUUID()}
+	second.UseShared = true
+	if _, err := second.withShared(nil); err == nil {
+		t.Fatal("missing shared certificate was accepted")
+	}
+	second, err = second.withShared(saved.SharedTLS)
+	if err != nil || !bytes.Equal(second.Cert, certPEM) {
+		t.Fatal("shared certificate did not resolve for the selected entry")
+	}
 	combined, leaves, err := combinedVLESSConfig(dir, []vlessConfig{entry, second})
 	if err != nil {
 		t.Fatal(err)
@@ -178,7 +218,7 @@ func TestOrdinaryListenerMigrationAndRowOperations(t *testing.T) {
 	}
 	w := httptest.NewRecorder()
 	p.render(w, http.StatusOK, p.page("test-session", ""))
-	for _, expected := range []string{firstID, secondID, "新增入站", "编辑", `value="vless-start"`} {
+	for _, expected := range []string{firstID, secondID, "新增入站", "编辑", "证书管理", `value="vless-start"`} {
 		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), expected) {
 			t.Fatalf("ordinary page missing %q", expected)
 		}
@@ -190,7 +230,7 @@ func TestOrdinaryListenerMigrationAndRowOperations(t *testing.T) {
 	page := p.page("test-session", "")
 	page.Tab = "wireguard"
 	p.render(w, http.StatusOK, page)
-	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `id="wireguard"`) || strings.Contains(w.Body.String(), secondID) {
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `id="wireguard"`) || !strings.Contains(w.Body.String(), "复制公钥") || strings.Contains(w.Body.String(), "wg-stop") || strings.Contains(w.Body.String(), secondID) {
 		t.Fatal("WireGuard navigation did not isolate the sections")
 	}
 	if err := p.changeVLESS(secondID, "vless-delete"); err != nil {

@@ -36,7 +36,7 @@ For public management, configure a Cloudflare Tunnel published route with servic
    sudo install -m 0600 exit-key.pem /var/lib/bft-exit/vless.key
    ```
 
-2. Open **普通入站** and choose **新增入站**. Enter a name, then choose the host IPv4 and a free TCP port (default `8443`). Upload both PEM files together or use the previously supplied pair. The panel generates a read-only UUID for a new entry. Use the rotation button to replace that UUID. Select **保存** to apply the configuration. Each new ordinary entry starts on save. Each row has its own switch and opens its editor when selected. Edits preserve the listener switch setting. Allow the TCP port from the relay at the host and provider firewalls.
+2. Open **普通入站** and choose **新增入站**. Enter a name, then choose the host IPv4 and a free TCP port (default `8443`). Choose the shared pair uploaded under **证书管理**, or upload a dedicated certificate and private key. Existing entries keep their certificate selection. The panel generates a read-only UUID for a new entry. Use the rotation button to replace that UUID. Select **保存** to apply the configuration. Each new ordinary entry starts on save. Each row has its own switch and opens its editor when selected. Edits preserve the listener switch setting. Allow the TCP port from the relay at the host and provider firewalls.
 3. On the relay, configure the exit address and port, the matching UUID and TLS server name, and keep certificate verification enabled. Choose TCP (RAW) with TLS and leave the VLESS flow empty.
 
 The panel starts its own `bft-exit-vless.service` from the preinstalled binary. Save a new certificate pair or rotate the UUID, then start the configuration to apply it. To remove the ordinary listener, stop the running entry and delete its draft. Verify TCP reachability from the relay separately.
@@ -46,7 +46,7 @@ The panel starts its own `bft-exit-vless.service` from the preinstalled binary. 
 1. On the dedicated host, persist IPv4 forwarding with `printf 'net.ipv4.ip_forward=1\n' | sudo tee /etc/sysctl.d/90-bft-exit.conf`, then run `sudo sysctl -p /etc/sysctl.d/90-bft-exit.conf`.
 2. In the panel, set the uplink and UDP listener. The exit private tunnel address is retained by the panel.
 3. Register the device's public key, a tunnel IPv4 address in the exit subnet, and the additional private source addresses as individual `/32` entries. Keep device private keys at the devices.
-4. Save the configuration and turn on the WireGuard entry. Saving edits to a running entry applies them immediately. Configure the client and relay with the exit port and public key. Check the latest handshake and send a request to a controlled observation host. If rotating the exit key, coordinate the key replacement with the client.
+4. Save the configuration. WireGuard starts automatically when its outbound interface and at least one peer are configured. Saving edits to a running entry applies them immediately. Configure the client and relay with the exit port and public key. Check the latest handshake and send a request to a controlled observation host. If rotating the exit key, coordinate the key replacement with the client.
 
 The service owns the `bft-exit` interface and the `inet bft_exit` firewall table. A separate host firewall must permit the relevant input and forwarded traffic. A panel table marked as loaded does not establish that forwarding succeeds through other host or provider rules. Firewall reloads that flush the full ruleset remove this service's table. Reapply the entry after such a reload.
 

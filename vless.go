@@ -23,15 +23,21 @@ const defaultVLESSPort = 8443
 
 var uuidPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
+type tlsFiles struct {
+	Cert []byte `json:"cert"`
+	Key  []byte `json:"key"`
+}
+
 type vlessConfig struct {
-	ID      string   `json:"id,omitempty"`
-	Name    string   `json:"name,omitempty"`
-	Enabled bool     `json:"enabled"`
-	Port    int      `json:"port"`
-	Users   []string `json:"users,omitempty"`
-	Listen  string   `json:"listen,omitempty"`
-	Cert    []byte   `json:"cert,omitempty"`
-	Key     []byte   `json:"key,omitempty"`
+	UseShared bool     `json:"useShared,omitempty"`
+	ID        string   `json:"id,omitempty"`
+	Name      string   `json:"name,omitempty"`
+	Enabled   bool     `json:"enabled"`
+	Port      int      `json:"port"`
+	Users     []string `json:"users,omitempty"`
+	Listen    string   `json:"listen,omitempty"`
+	Cert      []byte   `json:"cert,omitempty"`
+	Key       []byte   `json:"key,omitempty"`
 }
 
 func (v vlessConfig) validate() error {
@@ -121,17 +127,9 @@ func vlessRuntimeConfig(dir string, v vlessConfig) ([]byte, []byte, error) {
 			return nil, nil, errors.New("请先安装 VLESS 私钥 vless.key")
 		}
 	}
-	pair, err := tls.X509KeyPair(cert, key)
+	leaf, err := checkTLSFiles(tlsFiles{Cert: cert, Key: key})
 	if err != nil {
-		return nil, nil, errors.New("VLESS 证书与私钥格式无效或无法配对")
-	}
-	leaf, err := x509.ParseCertificate(pair.Certificate[0])
-	if err != nil {
-		return nil, nil, errors.New("VLESS 证书格式无效")
-	}
-	now := time.Now()
-	if now.Before(leaf.NotBefore) || !now.Before(leaf.NotAfter) {
-		return nil, nil, errors.New("VLESS 证书已过期或尚未生效")
+		return nil, nil, err
 	}
 
 	users := make([]map[string]string, 0, len(v.Users))
@@ -168,7 +166,35 @@ func vlessRuntimeConfig(dir string, v vlessConfig) ([]byte, []byte, error) {
 			}},
 		},
 	})
-	return data, pair.Certificate[0], err
+	return data, leaf.Raw, err
+}
+
+func checkTLSFiles(files tlsFiles) (*x509.Certificate, error) {
+	cert, key := files.Cert, files.Key
+	pair, err := tls.X509KeyPair(cert, key)
+	if err != nil {
+		return nil, errors.New("VLESS 证书与私钥格式无效或无法配对")
+	}
+	leaf, err := x509.ParseCertificate(pair.Certificate[0])
+	if err != nil {
+		return nil, errors.New("VLESS 证书格式无效")
+	}
+	now := time.Now()
+	if now.Before(leaf.NotBefore) || !now.Before(leaf.NotAfter) {
+		return nil, errors.New("VLESS 证书已过期或尚未生效")
+	}
+
+	return leaf, nil
+}
+
+func (v vlessConfig) withShared(files *tlsFiles) (vlessConfig, error) {
+	if v.UseShared {
+		if files == nil {
+			return v, errors.New("请先在证书管理中上传共享证书和私钥")
+		}
+		v.Cert, v.Key = files.Cert, files.Key
+	}
+	return v, nil
 }
 
 func (v vlessConfig) ListenAddress() string {
@@ -185,11 +211,15 @@ func checkXrayConfig(data []byte) error {
 	return nil
 }
 
-func applyVLESS(dir string, entries []vlessConfig) error {
+func applyVLESS(dir string, entries []vlessConfig, shared *tlsFiles) error {
 	var active []vlessConfig
 	for _, v := range entries {
 		if v.Enabled {
-			active = append(active, v)
+			entry, err := v.withShared(shared)
+			if err != nil {
+				return fmt.Errorf("%s：%w", v.Name, err)
+			}
+			active = append(active, entry)
 		}
 	}
 	activePath := filepath.Join(dir, "xray.json")

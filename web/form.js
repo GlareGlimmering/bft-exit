@@ -15,6 +15,41 @@ document.addEventListener('click', event => {
   }
 });
 
+function updateCertFields(select) {
+  const custom = select.form.querySelector('[data-tls-custom]');
+  const enabled = select.value === 'custom';
+  custom.hidden = !enabled;
+  for (const input of custom.querySelectorAll('input')) {
+    input.disabled = !enabled;
+    input.required = enabled && input.hasAttribute('data-tls-required');
+  }
+}
+
+document.querySelectorAll('[data-tls-source]').forEach(updateCertFields);
+document.addEventListener('change', event => {
+  if (event.target.matches('[data-tls-source]')) updateCertFields(event.target);
+});
+
+document.querySelector('[data-copy-key]')?.addEventListener('click', async () => {
+  const key = document.getElementById('wg-public-key');
+  const status = document.querySelector('[data-copy-status]');
+  try {
+    if (navigator.clipboard) {
+      await navigator.clipboard.writeText(key.value);
+    } else {
+      key.focus();
+      key.select();
+      if (!document.execCommand('copy')) throw new Error();
+    }
+    status.textContent = '已复制';
+  } catch (_) {
+    key.focus();
+    key.select();
+    status.textContent = '公钥已选中，请手动复制。';
+  }
+  status.hidden = false;
+});
+
 document.addEventListener('submit', async event => {
   const button = event.submitter;
   if (!button) return;
