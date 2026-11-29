@@ -51,3 +51,7 @@ The panel starts its own `bft-exit-vless.service` from the preinstalled binary. 
 The service owns the `bft-exit` interface and the `inet bft_exit` firewall table. A separate host firewall must permit the relevant input and forwarded traffic. A panel table marked as loaded does not establish that forwarding succeeds through other host or provider rules. Firewall reloads that flush the full ruleset remove this service's table. Reapply the entry after such a reload.
 
 Applying a WireGuard entry or peer change recreates the owned interface. This can briefly interrupt existing connections and resets the displayed session counters. Upgrades use the previously active configuration. Legacy draft.json files are retained for reference. The saved settings in `/var/lib/bft-exit` are reapplied at startup. Back up that directory privately. It contains management and data-plane credentials. To stop both listeners and remove the live WireGuard interface and rules, use `sudo systemctl disable --now bft-exit`.
+
+## Roadmap
+
+A future ordinary route can use Hysteria 2 over QUIC/UDP between the relay and exit, with a private CA to verify the exit certificate and a separate random credential per relay. The local-to-relay leg keeps its current Hysteria 2 configuration. Implementation is deferred until the current routes complete end-to-end acceptance.
