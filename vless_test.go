@@ -217,7 +217,7 @@ func TestOrdinaryListenerMigrationAndRowOperations(t *testing.T) {
 		t.Fatal("failed startup replaced the saved configuration")
 	}
 	w := httptest.NewRecorder()
-	p.render(w, http.StatusOK, p.page("test-session", ""))
+	p.render(w, http.StatusOK, p.page("test-session", "ordinary", ""))
 	for _, expected := range []string{firstID, secondID, "新增入站", "编辑", "证书管理", `value="vless-start"`} {
 		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), expected) {
 			t.Fatalf("ordinary page missing %q", expected)
@@ -226,10 +226,12 @@ func TestOrdinaryListenerMigrationAndRowOperations(t *testing.T) {
 	if strings.Contains(w.Body.String(), `id="wireguard"`) {
 		t.Fatal("ordinary page rendered the WireGuard section")
 	}
+	p.config.Relay = "203.0.113.25"
 	w = httptest.NewRecorder()
-	page := p.page("test-session", "")
-	page.Tab = "wireguard"
-	p.render(w, http.StatusOK, page)
+	p.render(w, http.StatusOK, p.page("test-session", "wireguard", ""))
+	if strings.Contains(w.Body.String(), p.config.Relay) || !strings.Contains(w.Body.String(), "例如192.168.50.10/32") {
+		t.Fatal("the add-peer form prefilled the relay or omitted the source example")
+	}
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `id="wireguard"`) || !strings.Contains(w.Body.String(), "复制公钥") || strings.Contains(w.Body.String(), "wg-stop") || strings.Contains(w.Body.String(), secondID) {
 		t.Fatal("WireGuard navigation did not isolate the sections")
 	}

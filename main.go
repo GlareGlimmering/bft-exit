@@ -29,7 +29,18 @@ import (
 //go:embed web/*
 var assets embed.FS
 
-var pageTemplate = template.Must(template.ParseFS(assets, "web/index.html"))
+var assetRevision = func() string {
+	hash := sha256.New()
+	for _, name := range []string{"form.js", "style.css", "logo.svg", "favicon.svg"} {
+		data, _ := assets.ReadFile("web/" + name)
+		hash.Write(data)
+	}
+	return fmt.Sprintf("%x", hash.Sum(nil)[:12])
+}()
+
+var pageTemplate = template.Must(template.New("index.html").
+	Funcs(template.FuncMap{"assetRevision": func() string { return assetRevision }}).
+	ParseFS(assets, "web/index.html"))
 
 type panel struct {
 	mu             sync.Mutex
@@ -237,23 +248,25 @@ func (p *panel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Same-origin form POSTs must retain their Origin for the CSRF check.
 	w.Header().Set("Referrer-Policy", "same-origin")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
-	if r.Method == http.MethodGet && (r.URL.Path == "/logo.svg" || r.URL.Path == "/favicon.svg") {
-		data, _ := assets.ReadFile("web" + r.URL.Path)
-		w.Header().Set("Content-Type", "image/svg+xml")
-		w.Write(data)
-		return
-	}
-	if r.Method == http.MethodGet && r.URL.Path == "/form.js" {
-		data, _ := assets.ReadFile("web/form.js")
-		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
-		w.Write(data)
-		return
-	}
-	if r.Method == http.MethodGet && r.URL.Path == "/style.css" {
-		data, _ := assets.ReadFile("web/style.css")
-		w.Header().Set("Content-Type", "text/css; charset=utf-8")
-		w.Write(data)
-		return
+	if r.Method == http.MethodGet {
+		var contentType string
+		switch r.URL.Path {
+		case "/logo.svg", "/favicon.svg":
+			contentType = "image/svg+xml"
+		case "/form.js":
+			contentType = "application/javascript; charset=utf-8"
+		case "/style.css":
+			contentType = "text/css; charset=utf-8"
+		}
+		if contentType != "" {
+			data, _ := assets.ReadFile("web" + r.URL.Path)
+			if r.URL.Query().Get("v") == assetRevision {
+				w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+			}
+			w.Header().Set("Content-Type", contentType)
+			w.Write(data)
+			return
+		}
 	}
 	if r.Method == http.MethodPost {
 		var err error
@@ -292,10 +305,11 @@ func (p *panel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		p.mu.Lock()
 		defer p.mu.Unlock()
-		data := p.page(session, "")
+		tab, message := "ordinary", ""
 		if r.URL.Query().Get("tab") == "wireguard" {
-			data.Tab, data.Error = "wireguard", p.lastErr
+			tab, message = "wireguard", p.lastErr
 		}
+		data := p.page(session, tab, message)
 		switch r.URL.Query().Get("status") {
 		case "vless-start":
 			data.Notice = "普通入站已启动"
@@ -327,9 +341,7 @@ func (p *panel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		tab = "wireguard"
 	}
 	renderError := func(code int, message string) {
-		data := p.page(session, message)
-		data.Tab = tab
-		p.render(w, code, data)
+		p.render(w, code, p.page(session, tab, message))
 	}
 	if r.PostForm.Get("revision") != strconv.FormatUint(p.revision, 10) {
 		renderError(http.StatusConflict, "配置已更新，请刷新后再提交。")
@@ -357,40 +369,44 @@ func (p *panel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/?tab="+tab+"&status="+status, http.StatusSeeOther)
 }
 
-func (p *panel) page(session, message string) model {
-	config := p.config
-	if config.WAN == "" {
-		routes, _ := run("ip", "", "-4", "route", "show", "default")
-		fields := strings.Fields(routes)
-		for i := 0; i+1 < len(fields); i++ {
-			if fields[i] == "dev" {
-				config.WAN = fields[i+1]
-				break
+func (p *panel) page(session, tab, message string) model {
+	data := model{
+		Tab: tab, Auth: true, CSRF: p.sign("csrf", session), Error: message,
+		Public: p.public, Config: p.config, Revision: p.revision,
+	}
+	if tab == "wireguard" {
+		data.Health = readHealth(p.config)
+		if data.Config.WAN == "" {
+			routes, _ := run("ip", "", "-4", "route", "show", "default")
+			fields := strings.Fields(routes)
+			for i := 0; i+1 < len(fields); i++ {
+				if fields[i] == "dev" {
+					data.Config.WAN = fields[i+1]
+					break
+				}
 			}
 		}
+		return data
 	}
 	candidate := newUUID()
 	_, xrayErr := exec.LookPath("xray")
 	vlessUp := false
-	if len(p.config.VLESS) > 0 {
+	if slices.ContainsFunc(p.config.VLESS, func(entry vlessConfig) bool { return entry.Enabled }) {
 		_, err := run("systemctl", "", "is-active", "--quiet", vlessUnit)
 		vlessUp = err == nil
 	}
 	used := make(map[int]bool)
-	for _, entry := range config.VLESS {
+	for _, entry := range data.Config.VLESS {
 		used[entry.Port] = true
 	}
 	port := defaultVLESSPort
 	for used[port] {
 		port++
 	}
-	return model{
-		Tab: "ordinary", InboundForms: append(slices.Clone(config.VLESS), vlessConfig{Port: port}),
-		Auth: true, CSRF: p.sign("csrf", session), Error: message, Public: p.public,
-		Config: config, Health: readHealth(p.config), Revision: p.revision,
-		VLESSUp: vlessUp, Xray: xrayErr == nil, VLESSError: p.vlessErr,
-		CandidateUUID: candidate, UUIDProof: p.uuidProof(candidate),
-	}
+	data.InboundForms = append(slices.Clone(data.Config.VLESS), vlessConfig{Port: port})
+	data.VLESSUp, data.Xray, data.VLESSError = vlessUp, xrayErr == nil, p.vlessErr
+	data.CandidateUUID, data.UUIDProof = candidate, p.uuidProof(candidate)
+	return data
 }
 
 func (p *panel) render(w http.ResponseWriter, status int, data model) {

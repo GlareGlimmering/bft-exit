@@ -4,13 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>BFT Exit</title>
-  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
-  <link rel="stylesheet" href="/style.css">
-  <script src="/form.js" defer></script>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg?v={{assetRevision}}">
+  <link rel="stylesheet" href="/style.css?v={{assetRevision}}">
+  <script src="/form.js?v={{assetRevision}}" defer></script>
 </head>
 <body>
   <header><div class="shell masthead">
-    <a href="/" class="brand"><img src="/logo.svg" alt="" width="40" height="40"> BFT <span>Exit</span></a>
+    <a href="/" class="brand"><img src="/logo.svg?v={{assetRevision}}" alt="" width="40" height="40"> BFT <span>Exit</span></a>
     {{if .Auth}}
     <form method="post" action="/">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
@@ -185,10 +185,10 @@
           <form data-dialog-form method="post" action="/">
             {{template "fields" .}}
             <div class="fields">
-              <label>中转来源 IPv4<input name="relay" maxlength="15" required value="{{.Config.Relay}}" placeholder="203.0.113.10"></label>
+              <label>中转来源 IPv4<input name="relay" maxlength="15" required></label>
               <label>设备名称<input name="name" maxlength="48" placeholder="留空自动生成"></label>
               <label>设备公钥<input name="key" maxlength="44" required spellcheck="false"></label>
-              <label>源 IPv4 CIDR<input name="sources" maxlength="640" placeholder="192.168.50.10/32"><small>每个地址填写 /32，多项以空格分隔。</small></label>
+              <label>源 IPv4 CIDR<input name="sources" maxlength="640"><small>每个地址填写 /32，多项以空格分隔，例如192.168.50.10/32。</small></label>
             </div>
             {{template "peer-actions" .}}
           </form>
