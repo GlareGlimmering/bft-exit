@@ -32,9 +32,9 @@ func run(name, input string, args ...string) (string, error) {
 	if ctx.Err() != nil {
 		return "", fmt.Errorf("%s: %w", name, ctx.Err())
 	}
-	// WireGuard can print a rejected config line. Its input includes a key.
-	if input != "" && name == "wg" {
-		return "", fmt.Errorf("WireGuard 配置失败：%w", err)
+	// Configuration diagnostics may include key material.
+	if input != "" && (name == "wg" || name == "xray") {
+		return "", fmt.Errorf("%s 配置失败：%w", name, err)
 	}
 	return "", fmt.Errorf("%s: %w: %s", name, err, strings.TrimSpace(string(output)))
 }

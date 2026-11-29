@@ -12,7 +12,7 @@ RestartSec=3s
 StateDirectory=bft-exit
 StateDirectoryMode=0700
 UMask=0077
-Environment=PATH=/usr/sbin:/usr/bin:/sbin:/bin
+Environment=PATH=/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 NoNewPrivileges=yes
 CapabilityBoundingSet=CAP_NET_ADMIN
 ProtectSystem=strict

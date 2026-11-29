@@ -19,12 +19,13 @@ const interfaceName = "bft-exit"
 var validInterface = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,14}$`)
 
 type configuration struct {
-	Enabled bool   `json:"enabled"`
-	Port    int    `json:"port"`
-	Relay   string `json:"relay"`
-	WAN     string `json:"wan"`
-	Address string `json:"address"`
-	Peers   []peer `json:"peers"`
+	Enabled bool        `json:"enabled"`
+	Port    int         `json:"port"`
+	Relay   string      `json:"relay"`
+	WAN     string      `json:"wan"`
+	Address string      `json:"address"`
+	Peers   []peer      `json:"peers"`
+	VLESS   vlessConfig `json:"vless"`
 }
 
 type peer struct {
@@ -114,12 +115,16 @@ func writeConfig(dir string, c configuration) error {
 	if err != nil {
 		return err
 	}
-	file, err := os.CreateTemp(dir, ".config-")
+	return writePrivateFile(filepath.Join(dir, "config.json"), append(data, '\n'))
+}
+
+func writePrivateFile(path string, data []byte) error {
+	file, err := os.CreateTemp(filepath.Dir(path), ".config-")
 	if err != nil {
 		return err
 	}
 	defer os.Remove(file.Name())
-	if _, err = file.Write(append(data, '\n')); err == nil {
+	if _, err = file.Write(data); err == nil {
 		err = file.Sync()
 	}
 	if closeErr := file.Close(); err == nil {
@@ -128,11 +133,11 @@ func writeConfig(dir string, c configuration) error {
 	if err != nil {
 		return err
 	}
-	return os.Rename(file.Name(), filepath.Join(dir, "config.json"))
+	return os.Rename(file.Name(), path)
 }
 
 func loadConfig(dir string) (configuration, error) {
-	var c configuration
+	c := configuration{VLESS: vlessConfig{Port: defaultVLESSPort}}
 	data, err := os.ReadFile(filepath.Join(dir, "config.json"))
 	if err != nil {
 		return c, err
@@ -177,7 +182,10 @@ func initState(dir string) error {
 		}
 	}
 	if _, err := os.Stat(filepath.Join(dir, "config.json")); errors.Is(err, os.ErrNotExist) {
-		return writeConfig(dir, configuration{Port: 51820, Address: "10.77.0.1/24"})
+		return writeConfig(dir, configuration{
+			Port: 51820, Address: "10.77.0.1/24",
+			VLESS: vlessConfig{Port: defaultVLESSPort},
+		})
 	} else {
 		return err
 	}

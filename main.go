@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -38,25 +39,29 @@ type panel struct {
 	session  []byte
 	public   string
 	lastErr  string
+	vlessErr string
 	loginAt  time.Time
 	revision uint64
 }
 
 type model struct {
-	Auth     bool
-	CSRF     string
-	Error    string
-	Public   string
-	Config   configuration
-	Health   health
-	Revision uint64
+	Auth       bool
+	CSRF       string
+	Error      string
+	Public     string
+	Config     configuration
+	Health     health
+	VLESSUp    bool
+	Xray       bool
+	VLESSError string
+	Revision   uint64
 }
 
 func main() {
 	flag.Usage = func() {
 		fmt.Fprintf(flag.CommandLine.Output(), "Usage: bft-exit [-state-dir DIR] [-listen 127.0.0.1:8000] {init|serve|down}\n")
 	}
-	dir := flag.String("state-dir", "/var/lib/bft-exit", "configuration and key directory")
+	dir := flag.String("state-dir", defaultStateDir, "configuration and key directory")
 	address := flag.String("listen", "127.0.0.1:8000", "loopback HTTP listener")
 	flag.Parse()
 	if err := start(*dir, *address, flag.Args()); err != nil {
@@ -94,6 +99,10 @@ func start(dir, address string, args []string) error {
 	if err := p.net.apply(p.config); err != nil {
 		p.lastErr = errors.Join(err, p.net.apply(configuration{})).Error()
 		log.Printf("startup configuration: %s", p.lastErr)
+	}
+	if err := applyVLESS(dir, p.config.VLESS); err != nil {
+		p.vlessErr = err.Error()
+		log.Printf("startup VLESS: %s", p.vlessErr)
 	}
 	srv := &http.Server{
 		Handler: p, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second,
@@ -266,9 +275,16 @@ func (p *panel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (p *panel) page(session, message string) model {
+	_, xrayErr := exec.LookPath("xray")
+	vlessUp := false
+	if p.config.VLESS.Enabled {
+		_, err := run("systemctl", "", "is-active", "--quiet", vlessUnit)
+		vlessUp = err == nil
+	}
 	return model{
 		Auth: true, CSRF: p.sign("csrf", session), Error: message, Public: p.public,
 		Config: p.config, Health: readHealth(p.config), Revision: p.revision,
+		VLESSUp: vlessUp, Xray: xrayErr == nil, VLESSError: p.vlessErr,
 	}
 }
 
@@ -289,6 +305,8 @@ func (p *panel) update(form url.Values) error {
 	next.Peers = append([]peer(nil), next.Peers...)
 	action := form.Get("action")
 	switch action {
+	case "vless":
+		return p.updateVLESS(form)
 	case "entry":
 		next.Port, _ = strconv.Atoi(form.Get("port"))
 		next.Address = strings.TrimSpace(form.Get("address"))
@@ -329,6 +347,30 @@ func (p *panel) update(form url.Values) error {
 	p.revision++
 	p.lastErr = ""
 	log.Printf("configuration applied: action=%s enabled=%t peers=%d", action, next.Enabled, len(next.Peers))
+	return nil
+}
+
+func (p *panel) updateVLESS(form url.Values) error {
+	vless, err := parseVLESS(form)
+	if err != nil {
+		return err
+	}
+	next := p.config
+	next.VLESS = vless
+	if err := writeConfig(p.stateDir, next); err != nil {
+		return err
+	}
+	if err := applyVLESS(p.stateDir, vless); err != nil {
+		if restoreErr := writeConfig(p.stateDir, p.config); restoreErr != nil {
+			p.vlessErr = fmt.Sprintf("VLESS 配置恢复失败：%v", restoreErr)
+			return errors.Join(err, errors.New(p.vlessErr))
+		}
+		return err
+	}
+	p.config = next
+	p.revision++
+	p.vlessErr = ""
+	log.Printf("VLESS configuration applied: enabled=%t, accounts=%d", vless.Enabled, len(vless.Users))
 	return nil
 }
 

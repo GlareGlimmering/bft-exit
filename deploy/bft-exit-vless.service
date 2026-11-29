@@ -1,0 +1,21 @@
+[Unit]
+Description=BFT Exit VLESS TLS data listener
+PartOf=bft-exit.service
+After=network-online.target
+
+[Service]
+Type=exec
+Environment=PATH=/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+LoadCredential=config.json:/var/lib/bft-exit/xray.json
+ExecStart=/usr/bin/env xray run -config %d/config.json
+Restart=on-failure
+RestartSec=2s
+TimeoutStopSec=3s
+DynamicUser=yes
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK

@@ -18,15 +18,31 @@
   </div></header>
   {{if .Auth}}
   <main class="shell">
-    <div class="heading"><div><h1>落地实验节点</h1><p>管理 WireGuard 实验入口和已登记设备。</p></div><a class="button quiet" href="/">刷新状态</a></div>
+    <div class="heading"><div><h1>落地实验节点</h1><p>管理普通线路和 WireGuard 实验线路。</p></div><a class="button quiet" href="/">刷新状态</a></div>
     {{if .Error}}<p class="alert" role="alert">{{.Error}}</p>{{end}}
     {{if .Health.Error}}<p class="alert" role="status">{{.Health.Error}}</p>{{end}}
     <dl class="status">
+      <div><dt>普通线路</dt><dd>{{if .VLESSUp}}在线{{else if .Config.VLESS.Enabled}}未启动{{else}}已停止{{end}}</dd></div>
       <div><dt>WireGuard 入口</dt><dd>{{if .Health.Up}}在线{{else}}已停止{{end}}</dd></div>
       <div><dt>实验防火墙表</dt><dd>{{if .Health.Guard}}已加载{{else}}未加载{{end}}</dd></div>
       <div><dt>宿主机 IPv4 转发</dt><dd>{{if .Health.Forward}}已启用{{else}}未启用{{end}}</dd></div>
       <div><dt>登记的 Peer</dt><dd>{{len .Config.Peers}}</dd></div>
     </dl>
+    <section class="card" aria-labelledby="vless">
+      <h2 id="vless">普通线路 · VLESS + TLS</h2>
+      {{if not .Xray}}<p class="alert" role="status">未找到预装的 Xray。</p>{{end}}
+      {{if .VLESSError}}<p class="alert" role="status">{{.VLESSError}}</p>{{end}}
+      <p class="entry-note">启用前，请在状态目录放置 <code>vless.crt</code> 和 <code>vless.key</code>。中转使用证书上的服务名连接。</p>
+      <form method="post" action="/">
+        {{template "fields" .}}
+        <div class="fields">
+          <label>TCP 端口<input name="vless-port" type="number" min="1024" max="65535" required value="{{.Config.VLESS.Port}}"></label>
+          <label>中转 UUID<textarea name="vless-users" rows="3" maxlength="2432" spellcheck="false" autocomplete="off">{{range .Config.VLESS.Users}}{{.}}
+{{end}}</textarea><small>每行填写一个 UUID。</small></label>
+        </div>
+        <div class="actions"><label class="check"><input type="checkbox" name="vless-enabled" {{if .Config.VLESS.Enabled}}checked{{end}}>启用普通线路</label><button name="action" value="vless">应用普通线路</button></div>
+      </form>
+    </section>
     <section class="card" aria-labelledby="entry">
       <h2 id="entry">WireGuard 入口</h2>
       <label class="public">落地公钥<input readonly value="{{.Public}}" spellcheck="false"></label>
