@@ -51,17 +51,49 @@ document.querySelector('[data-copy-key]')?.addEventListener('click', async () =>
 });
 
 const ipCopy = document.querySelector('[data-copy-ip]');
+let copyTimeout;
 ipCopy?.addEventListener('click', async () => {
   try {
     await navigator.clipboard.writeText(ipCopy.dataset.copyIp);
-    const label = ipCopy.textContent;
-    ipCopy.textContent = '已复制';
-    ipCopy.disabled = true;
-    setTimeout(() => { ipCopy.textContent = label; ipCopy.disabled = false; }, 1800);
+    const feedback = document.querySelector('[data-ip-feedback]');
+    clearTimeout(copyTimeout);
+    ipCopy.setAttribute('data-copied', '');
+    feedback.textContent = '已复制公网 IPv4';
+    copyTimeout = setTimeout(() => {
+      ipCopy.removeAttribute('data-copied');
+      feedback.textContent = '';
+    }, 1600);
   } catch (_) {
     window.prompt('请复制公网 IPv4', ipCopy.dataset.copyIp);
   }
 });
+
+for (const zone of document.querySelectorAll('.file-drop')) {
+  const input = zone.querySelector('input');
+  const name = zone.querySelector('[data-file-name]');
+  input.addEventListener('change', () => {
+    name.textContent = input.files[0]?.name || '或拖入一个文件';
+  });
+  zone.addEventListener('dragover', event => {
+    if (!event.dataTransfer.types.includes('Files')) return;
+    event.preventDefault();
+    if (!input.disabled) zone.setAttribute('data-dragging', '');
+  });
+  zone.addEventListener('dragleave', event => {
+    if (!zone.contains(event.relatedTarget)) zone.removeAttribute('data-dragging');
+  });
+  zone.addEventListener('drop', event => {
+    event.preventDefault();
+    zone.removeAttribute('data-dragging');
+    if (input.disabled) return;
+    if (event.dataTransfer.files.length !== 1) {
+      name.textContent = '每个区域请选择一个文件';
+      return;
+    }
+    input.files = event.dataTransfer.files;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+}
 
 document.addEventListener('submit', async event => {
   const button = event.submitter;

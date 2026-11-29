@@ -39,7 +39,7 @@ For public management, configure a Cloudflare Tunnel published route with servic
 2. Open **普通入站** and choose **新增入站**. Enter a name, then choose the host IPv4 and a free TCP port (default `8443`). Choose the shared pair uploaded under **证书管理**, or upload a dedicated certificate and private key. Existing entries keep their certificate selection. The panel generates a read-only UUID for a new entry. Use the rotation button to replace that UUID. Select **保存** to apply the configuration. Each new ordinary entry starts on save. Each row has its own switch and opens its editor when selected. Edits preserve the listener switch setting. Allow the TCP port from the relay at the host and provider firewalls.
 3. On the relay, configure the exit address and port, the matching UUID and TLS server name, and keep certificate verification enabled. Choose TCP (RAW) with TLS and leave the VLESS flow empty.
 
-The panel starts its own `bft-exit-vless.service` from the preinstalled binary. Save a new certificate pair or rotate the UUID, then start the configuration to apply it. To remove the ordinary listener, stop the running entry and delete its draft. Verify TCP reachability from the relay separately.
+The panel starts its own `bft-exit-vless.service` from the preinstalled binary. Save a new certificate pair or rotate the UUID, then start the configuration to apply it. Delete an ordinary entry from its row to remove it. Verify TCP reachability from the relay separately.
 
 ## Run an experiment
 
@@ -48,13 +48,15 @@ The panel starts its own `bft-exit-vless.service` from the preinstalled binary. 
 3. Register the device's public key, a tunnel IPv4 address in the exit subnet, and the additional private source addresses as individual `/32` entries. Keep device private keys at the devices.
 4. Save the configuration. WireGuard starts automatically when its outbound interface and at least one peer are configured. Saving edits to a running entry applies them immediately. Configure the client and relay with the exit port and public key. Check the latest handshake and send a request to a controlled observation host. If rotating the exit key, coordinate the key replacement with the client.
 
-The service owns the `bft-exit` interface and the `inet bft_exit` firewall table. A separate host firewall must permit the relevant input and forwarded traffic. A panel table marked as loaded does not establish that forwarding succeeds through other host or provider rules. Firewall reloads that flush the full ruleset remove this service's table. Reapply the entry after such a reload.
+The service owns the `bft-exit` interface and the `inet bft_exit` firewall table. A separate host firewall must permit the relevant input and forwarded traffic. A panel table marked as loaded does not establish that forwarding succeeds through other host or provider rules. After a host firewall reload, the panel automatically restores its own table and managed chains.
 
 Applying a WireGuard entry or peer change recreates the owned interface. This can briefly interrupt existing connections and resets the displayed session counters. Upgrades use the previously active configuration. Legacy draft.json files are retained for reference. The saved settings in `/var/lib/bft-exit` are reapplied at startup. Back up that directory privately. It contains management and data-plane credentials. To stop both listeners and remove the live WireGuard interface and rules, use `sudo systemctl disable --now bft-exit`.
 
 ## Roadmap
 
 A future ordinary route can use Hysteria 2 over QUIC/UDP between the relay and exit, with a private CA to verify the exit certificate and a separate random credential per relay. The local-to-relay leg keeps its current Hysteria 2 configuration. Implementation is deferred until the current routes complete end-to-end acceptance.
+
+Independent WireGuard UDP ports per peer are deferred for discussion. Existing peers use a shared interface port. Optional dedicated interfaces will need coordinated relay targets, return routes, NAT, and source-scoped UDP rules.
 
 ## Public address display
 
@@ -74,5 +76,3 @@ For nftables hosts using an existing `inet filter` table with default-drop chain
 In the existing `input` base chain add `jump bft_exit_input`. In the existing `forward` base chain add `jump bft_exit_forward`. Place each jump after any mandatory deny rules and before the final drop or reject. Keep both chains in the persistent host configuration and reserve their contents for BFT Exit. Validate the host configuration with `sudo nft -c -f /etc/nftables.conf` before reloading it. Keep SSH and general firewall rules in the host configuration.
 
 Enter the relay source IPv4 when adding or editing each ordinary inbound. Managed IPv4 listeners accept only that source. Put the BFT input jump before any broad port allow rules. Legacy enabled listeners retain their settings until edited. WireGuard takes its UDP and forwarding allowances from the peer configuration. Remove any redundant manual allowances for those entries after confirming the managed rules work. Provider firewalls remain separate. BFT Exit checks for missing rules every five seconds and can restore its NAT table without recreating a healthy WireGuard interface or restarting Xray.
-
-WireGuard listens once per interface. Independent peer ports are a separate multi-interface feature. Existing peers share the configured port, with source IPv4 filtering and peer public-key authentication.

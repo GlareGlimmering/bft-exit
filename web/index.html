@@ -13,7 +13,7 @@
     <a href="/" class="brand"><img src="/logo.svg?v={{assetRevision}}" alt="" width="40" height="40"> BFT <span>Exit</span></a>
     {{if .Auth}}
     <div class="entry-controls">
-    {{if .PublicIPv4}}<button type="button" class="quiet" data-copy-ip="{{.PublicIPv4}}" title="复制完整公网 IPv4">本机 IP：{{.MaskedIPv4}}</button>{{end}}
+    {{if .PublicIPv4}}<button type="button" class="quiet copy-ip" data-copy-ip="{{.PublicIPv4}}" title="复制完整公网 IPv4"><span>本机 IP：{{.MaskedIPv4}}</span><span class="copy-confirm" aria-hidden="true">✓</span></button><span class="sr-only" data-ip-feedback role="status"></span>{{end}}
     <form method="post" action="/">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
       <button class="quiet" name="action" value="logout">退出</button>
@@ -53,8 +53,8 @@
         <form data-dialog-form method="post" action="/" enctype="multipart/form-data">
           {{template "fields" .}}
           <div class="fields">
-            <label>TLS 证书<input name="vless-cert" type="file" accept=".crt,.pem" required></label>
-            <label>TLS 私钥<input name="vless-key" type="file" accept=".pem,.key" required></label>
+            <label class="file-drop"><span>TLS 证书</span><input name="vless-cert" type="file" accept=".crt,.pem" required><span class="file-drop-action" aria-hidden="true">选择文件</span><span class="file-drop-name" data-file-name>或拖入一个文件</span></label>
+            <label class="file-drop"><span>TLS 私钥</span><input name="vless-key" type="file" accept=".pem,.key" required><span class="file-drop-action" aria-hidden="true">选择文件</span><span class="file-drop-name" data-file-name>或拖入一个文件</span></label>
           </div>
           <p class="alert" hidden role="alert"></p>
           <div class="actions"><button type="button" class="quiet" data-close-dialog>取消</button><button name="action" value="tls-save">保存</button></div>
@@ -113,8 +113,8 @@
               </select>
             </label>
             <div class="fields wide" data-tls-custom {{if or .UseShared (and (not .ID) $.Config.SharedTLS) (and .ID (not .Cert))}}hidden{{end}}>
-              <label>TLS 证书<input name="vless-cert" type="file" accept=".crt,.pem" {{if not .Cert}}data-tls-required{{end}}></label>
-              <label>TLS 私钥<input name="vless-key" type="file" accept=".pem,.key" {{if not .Cert}}data-tls-required{{end}}></label>
+              <label class="file-drop"><span>TLS 证书</span><input name="vless-cert" type="file" accept=".crt,.pem" {{if not .Cert}}data-tls-required{{end}}><span class="file-drop-action" aria-hidden="true">选择文件</span><span class="file-drop-name" data-file-name>或拖入一个文件</span></label>
+              <label class="file-drop"><span>TLS 私钥</span><input name="vless-key" type="file" accept=".pem,.key" {{if not .Cert}}data-tls-required{{end}}><span class="file-drop-action" aria-hidden="true">选择文件</span><span class="file-drop-name" data-file-name>或拖入一个文件</span></label>
               {{if .Cert}}<small class="wide">留空则保留已上传的自定义证书。</small>{{end}}
             </div>
           </div>
