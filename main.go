@@ -234,7 +234,7 @@ func (p *panel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	// Same-origin form POSTs must retain their Origin for the CSRF check.
 	w.Header().Set("Referrer-Policy", "same-origin")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; script-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
 	if r.Method == http.MethodGet && r.URL.Path == "/form.js" {
 		data, _ := assets.ReadFile("web/form.js")
 		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")

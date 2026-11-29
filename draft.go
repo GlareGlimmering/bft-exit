@@ -151,13 +151,14 @@ func (p *panel) saveWireGuard(r *http.Request, action string) error {
 	form := r.PostForm
 	next := p.draft
 	next.Peers = append([]peer(nil), next.Peers...)
-	switch action {
-	case "wg-save":
+	if action == "wg-save" || (action == "wg-peer" && form.Has("wg-listen")) {
 		next.Port, _ = strconv.Atoi(form.Get("port"))
 		next.Listen = strings.TrimSpace(form.Get("wg-listen"))
 		next.Address = strings.TrimSpace(form.Get("address"))
 		next.Relay = strings.TrimSpace(form.Get("relay"))
 		next.WAN = strings.TrimSpace(form.Get("wan"))
+	}
+	switch action {
 	case "wg-rotate":
 		key, err := ecdh.X25519().GenerateKey(rand.Reader)
 		if err != nil {

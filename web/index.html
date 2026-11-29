@@ -30,8 +30,11 @@
         <p class="entry-note">运行状态 <strong>{{if .VLESSUp}}在线 · {{.Config.VLESS.Port}}/TCP{{else}}已停止{{end}}</strong></p>
         {{if not .Xray}}<p class="alert" role="status">未找到预装的 Xray。</p>{{end}}
         {{if .VLESSError}}<p class="alert" role="status">{{.VLESSError}}</p>{{end}}
-        <h3>{{if .Draft.VLESS.Users}}编辑入站草稿{{else}}添加入站节点{{end}}</h3>
-        <form method="post" action="/" enctype="multipart/form-data">
+        {{if .Draft.VLESS.Users}}<p class="entry-note">草稿 <strong>{{.Draft.VLESS.ListenAddress}}:{{.Draft.VLESS.Port}}</strong> · {{len .Draft.VLESS.Users}} 个中转 UUID</p>{{end}}
+        <button type="button" data-open-dialog="vless-editor">{{if .Draft.VLESS.Users}}编辑入站{{else}}添加入站{{end}}</button>
+        <dialog id="vless-editor" aria-labelledby="vless-editor-title">
+        <h3 id="vless-editor-title">{{if .Draft.VLESS.Users}}编辑入站草稿{{else}}添加入站节点{{end}}</h3>
+        <form data-dialog-form method="post" action="/" enctype="multipart/form-data">
           {{template "fields" .}}
           <div class="fields">
             <label>监听 IPv4<input name="vless-listen" required value="{{.Draft.VLESS.ListenAddress}}"></label>
@@ -41,8 +44,9 @@
             <label>证书 <code>server.crt</code><input name="vless-cert" type="file" accept=".crt,.pem"></label>
             <label>私钥 <code>server.key.pem</code><input name="vless-key" type="file" accept=".pem,.key"></label>
           </div>
-          <div class="actions"><button name="action" value="vless-save">保存并检查配置</button></div>
+          <p class="alert" hidden role="alert"></p><div class="actions"><button type="button" class="quiet" data-close-dialog>取消</button><button name="action" value="vless-save">保存并检查配置</button></div>
         </form>
+        </dialog>
         <form method="post" action="/" class="actions">
           {{template "fields" .}}
           <button class="quiet" name="action" value="vless-check">检测 TCP 端口</button>
@@ -68,19 +72,22 @@
         <div><dt>草稿 Peer</dt><dd>{{len .Draft.Peers}}</dd></div>
       </dl>
       <section class="card">
-        <form method="post" action="/">
+        <label class="wide">落地草稿公钥<input readonly value="{{.DraftPublic}}" spellcheck="false"></label>
+        {{if ne .Public .DraftPublic}}<label class="wide">当前运行公钥<input readonly value="{{.Public}}"></label>{{end}}
+        <p class="entry-note">{{or .Draft.Listen "0.0.0.0"}}:{{.Draft.Port}} · {{.Draft.Address}} · {{.Draft.WAN}}</p>
+        <button type="button" data-open-dialog="wg-editor">编辑入口</button>
+        <dialog id="wg-editor" aria-labelledby="wg-editor-title">
+          <h3 id="wg-editor-title">编辑 WireGuard 入口</h3>
+        <form data-dialog-form method="post" action="/">
           {{template "fields" .}}
           <div class="fields">
             <label class="wide">落地草稿公钥<input readonly value="{{.DraftPublic}}" spellcheck="false"></label>
             {{if ne .Public .DraftPublic}}<label class="wide">当前运行公钥<input readonly value="{{.Public}}"></label>{{end}}
-            <label>入口内网地址<input name="address" required value="{{.Draft.Address}}" spellcheck="false"></label>
-            <label>出口网卡<input name="wan" maxlength="15" value="{{.Draft.WAN}}" placeholder="eth0"></label>
-            <label>监听 IPv4<input name="wg-listen" value="{{or .Draft.Listen "0.0.0.0"}}"><small>由 nftables 按目的 IPv4 限制 WireGuard 入口。</small></label>
-            <label>监听 UDP 端口<input name="port" type="number" min="1024" max="65535" required value="{{.Draft.Port}}"></label>
-            <label>中转来源 IPv4<input name="relay" maxlength="15" value="{{.Draft.Relay}}" placeholder="203.0.113.10"></label>
+            {{template "wg-entry-fields" .}}
           </div>
-          <div class="actions"><button name="action" value="wg-save">保存并检查配置</button></div>
+          <p class="alert" hidden role="alert"></p><div class="actions"><button type="button" class="quiet" data-close-dialog>取消</button><button name="action" value="wg-save">保存并检查配置</button></div>
         </form>
+        </dialog>
         <form method="post" action="/" class="actions">
           {{template "fields" .}}
           <button class="quiet" name="action" value="wg-rotate" data-confirm="生成草稿密钥？启动后路由器必须换用新的落地公钥。">随机生成落地公钥</button>
@@ -92,34 +99,48 @@
       <section class="card">
         <h3>Peer</h3>
         <p class="entry-note">Peer 共用上面的监听地址、UDP 端口和中转来源。</p>
-        {{range .Draft.Peers}}
+        {{range $i, $peer := .Draft.Peers}}
         {{$t := index $.Health.Traffic .Key}}
-        <details class="peer"><summary>{{.Name}} · {{.Address}} {{if $t.Handshake}}· {{$t.Handshake}}{{end}}</summary>
+        <div class="peer-row">
+          <div><strong>{{.Name}}</strong> · {{.Address}}{{if .Sources}} · {{.Sources}}{{end}}{{if $t.Handshake}} · {{$t.Handshake}}{{end}}</div>
+          <button type="button" class="quiet" data-open-dialog="peer-{{$i}}">编辑</button>
           <form method="post" action="/">
             {{template "fields" $}}
             <input type="hidden" name="old-key" value="{{.Key}}">
+            <button class="danger" name="action" value="wg-remove" data-confirm="从草稿删除此 Peer？">删除</button>
+          </form>
+        </div>
+        <dialog id="peer-{{$i}}" aria-labelledby="peer-{{$i}}-title">
+          <h3 id="peer-{{$i}}-title">编辑 Peer</h3>
+          <form data-dialog-form method="post" action="/">
+            {{template "fields" $}}
+            <input type="hidden" name="old-key" value="{{.Key}}">
             <div class="fields">
+              {{template "wg-entry-fields" $}}
               <label>设备名称<input name="name" maxlength="48" value="{{.Name}}"></label>
               <label>隧道 IPv4<input name="peer-address" required value="{{.Address}}"></label>
               <label>设备公钥<input name="key" maxlength="44" required value="{{.Key}}" spellcheck="false"></label>
               <label>源 IPv4 CIDR<input name="sources" maxlength="640" value="{{.Sources}}"></label>
             </div>
-            <div class="actions"><button name="action" value="wg-peer">保存并检查配置</button><button class="danger" name="action" value="wg-remove" data-confirm="从草稿删除此 Peer？">删除 Peer</button></div>
+            {{template "peer-actions" .}}
           </form>
-        </details>
+        </dialog>
         {{end}}
-        <details class="peer"><summary>新增 Peer</summary>
-          <form method="post" action="/">
+        <button type="button" data-open-dialog="peer-add">添加 Peer</button>
+        <dialog id="peer-add" aria-labelledby="peer-add-title">
+          <h3 id="peer-add-title">添加 Peer</h3>
+          <form data-dialog-form method="post" action="/">
             {{template "fields" .}}
             <div class="fields">
+              {{template "wg-entry-fields" .}}
               <label>设备名称<input name="name" maxlength="48" placeholder="留空自动生成"></label>
               <label>隧道 IPv4<input name="peer-address" value="{{.NextPeer}}" placeholder="自动分配"></label>
               <label>设备公钥<input name="key" maxlength="44" required spellcheck="false"></label>
               <label>源 IPv4 CIDR<input name="sources" maxlength="640" placeholder="192.168.50.10/32"><small>每个地址填写 /32，多项以空格分隔。</small></label>
             </div>
-            <div class="actions"><button name="action" value="wg-peer">保存并检查配置</button></div>
+            {{template "peer-actions" .}}
           </form>
-        </details>
+        </dialog>
       </section>
     </section>
   </main>
@@ -139,3 +160,15 @@
 </body>
 </html>
 {{define "fields"}}<input name="csrf" type="hidden" value="{{.CSRF}}"><input name="revision" type="hidden" value="{{.Revision}}">{{end}}
+
+{{define "wg-entry-fields"}}
+            <label>入口内网地址<input name="address" required value="{{.Draft.Address}}" spellcheck="false"></label>
+            <label>出口网卡<input name="wan" maxlength="15" value="{{.Draft.WAN}}" placeholder="eth0"></label>
+            <label>监听 IPv4<input name="wg-listen" value="{{or .Draft.Listen "0.0.0.0"}}"><small>由 nftables 按目的 IPv4 限制 WireGuard 入口。</small></label>
+            <label>监听 UDP 端口<input name="port" type="number" min="1024" max="65535" required value="{{.Draft.Port}}"></label>
+            <label>中转来源 IPv4<input name="relay" maxlength="15" value="{{.Draft.Relay}}" placeholder="203.0.113.10"></label>
+{{end}}
+{{define "peer-actions"}}
+<p class="alert" hidden role="alert"></p>
+<div class="actions"><button type="button" class="quiet" data-close-dialog>取消</button><button name="action" value="wg-peer">保存并检查配置</button></div>
+{{end}}

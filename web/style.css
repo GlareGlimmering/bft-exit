@@ -36,8 +36,12 @@ textarea { resize: vertical; }
 .region h2 { font-size: 1.4rem; }
 .region h2 span { font-size: .9rem; color: var(--muted); margin-left: .5rem; }
 .wide { grid-column: 1 / -1; }
-.peer { border-top: 1px solid var(--line); padding: .8rem 0; }
-.peer form { margin-top: 1rem; }
+.peer-row { border-top: 1px solid var(--line); padding: .8rem 0; display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; }
+.peer-row div { flex: 1 1 18rem; }
+.peer-row .danger { margin-top: 0; }
+dialog { width: min(42rem, calc(100% - 2rem)); max-height: calc(100dvh - 2rem); overflow: auto; border: 1px solid var(--line); border-radius: .65rem; padding: clamp(1rem, 4vw, 1.5rem); color: inherit; background: #fff; }
+dialog::backdrop { background: rgb(13 32 30 / 65%); }
+dialog .alert { margin-top: 1rem; }
 .notice { padding: .75rem; background: #e0f4ea; color: #135c49; margin-bottom: 1rem; }
 .pending:not([hidden]) { display: inline-flex; align-items: center; gap: .5rem; }
 .pending::before { content: ''; width: .8rem; height: .8rem; border: 2px solid #a4c9bd; border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; }
