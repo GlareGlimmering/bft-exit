@@ -102,12 +102,16 @@ func firewall(c configuration, existing bool) string {
 	if c.Listen != "" && c.Listen != "0.0.0.0" {
 		destination = " ip daddr " + netip.MustParseAddr(c.Listen).String()
 	}
+	relayRule := ""
+	if sources := c.relaySources(); len(sources) > 0 {
+		relayRule = fmt.Sprintf("    iifname %q ip saddr { %s }%s udp dport %d accept\n",
+			c.WAN, strings.Join(sources, ", "), destination, c.Port)
+	}
 	fmt.Fprintf(&b, `  chain ingress {
     type filter hook input priority -10; policy accept;
     iifname %q ip daddr %s icmp type echo-request accept
     iifname %q drop
-    iifname %q ip saddr %s%s udp dport %d accept
-    udp dport %d drop
+%s    udp dport %d drop
   }
   chain transit {
     type filter hook forward priority -10; policy accept;
@@ -123,7 +127,7 @@ func firewall(c configuration, existing bool) string {
   }
 }
 `, interfaceName, netip.MustParsePrefix(c.Address).Addr(), interfaceName,
-		c.WAN, c.Relay, destination, c.Port, c.Port, interfaceName, interfaceName, c.WAN,
+		relayRule, c.Port, interfaceName, interfaceName, c.WAN,
 		interfaceName, c.WAN, interfaceName, interfaceName, interfaceName, c.WAN)
 	return b.String()
 }

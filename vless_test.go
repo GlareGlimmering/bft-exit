@@ -18,10 +18,9 @@ import (
 	"time"
 )
 
-const fixtureUUID = "00000000-0000-4000-8000-000000000001"
-
 func TestVLESSConfig(t *testing.T) {
 	dir := t.TempDir()
+	fixtureUUID := newUUID()
 	entry := vlessConfig{Enabled: true, Port: 8443, Users: []string{fixtureUUID}}
 	if err := entry.validate(); err != nil {
 		t.Fatal(err)

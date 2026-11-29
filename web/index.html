@@ -4,12 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>BFT Exit</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="stylesheet" href="/style.css">
   <script src="/form.js" defer></script>
 </head>
 <body>
   <header><div class="shell masthead">
-    <a href="/" class="brand">BFT <span>Exit</span></a>
+    <a href="/" class="brand"><img src="/logo.svg" alt="" width="40" height="40"> BFT <span>Exit</span></a>
     {{if .Auth}}
     <form method="post" action="/">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
@@ -23,7 +24,6 @@
     {{if .Error}}<p class="alert" role="alert">{{.Error}}</p>{{end}}
     {{if .Health.Error}}<p class="alert" role="status">{{.Health.Error}}</p>{{end}}
     {{if .Notice}}<p class="notice" role="status">{{.Notice}}</p>{{end}}
-    <nav class="section-nav"><a href="#vless">普通入站</a><a href="#wireguard">WireGuard 入站</a></nav>
     <section class="region" id="vless">
       <h2>普通入站 <span>VLESS + TLS</span></h2>
       <section class="card">
@@ -39,8 +39,13 @@
           <div class="fields">
             <label>监听 IPv4<input name="vless-listen" required value="{{.Draft.VLESS.ListenAddress}}"></label>
             <label>TCP 端口<input name="vless-port" type="number" min="1024" max="65535" required value="{{.Draft.VLESS.Port}}"></label>
-            <label class="wide">中转 UUID<textarea name="vless-users" rows="2" maxlength="2432" spellcheck="false" autocomplete="off">{{range .Draft.VLESS.Users}}{{.}}
-{{end}}</textarea><small>留空会生成新的 UUID。现有凭据每行一个。</small></label>
+            <div class="wide uuid-field">
+              <label>UUID<input readonly data-current-uuid value="{{if .Draft.VLESS.Users}}{{index .Draft.VLESS.Users 0}}{{else}}{{.CandidateUUID}}{{end}}" spellcheck="false"></label>
+              <input type="hidden" name="rotate-uuid" value="0">
+              <input type="hidden" name="candidate-uuid" value="{{.CandidateUUID}}">
+              <input type="hidden" name="candidate-proof" value="{{.UUIDProof}}">
+              {{if .Draft.VLESS.Users}}<button type="button" class="quiet" data-rotate-uuid>随机轮换</button>{{end}}
+            </div>
             <label>证书 <code>server.crt</code><input name="vless-cert" type="file" accept=".crt,.pem"></label>
             <label>私钥 <code>server.key.pem</code><input name="vless-key" type="file" accept=".pem,.key"></label>
           </div>
@@ -98,7 +103,7 @@
       </section>
       <section class="card">
         <h3>Peer</h3>
-        <p class="entry-note">Peer 共用上面的监听地址、UDP 端口和中转来源。</p>
+        <p class="entry-note">Peer 共用监听地址和 UDP 端口。中转来源会加入入口防火墙白名单。</p>
         {{range $i, $peer := .Draft.Peers}}
         {{$t := index $.Health.Traffic .Key}}
         <div class="peer-row">
@@ -116,9 +121,8 @@
             {{template "fields" $}}
             <input type="hidden" name="old-key" value="{{.Key}}">
             <div class="fields">
-              {{template "wg-entry-fields" $}}
+              <label>中转来源 IPv4<input name="relay" maxlength="15" required value="{{$.Draft.RelayFor $peer}}" placeholder="203.0.113.10"></label>
               <label>设备名称<input name="name" maxlength="48" value="{{.Name}}"></label>
-              <label>隧道 IPv4<input name="peer-address" required value="{{.Address}}"></label>
               <label>设备公钥<input name="key" maxlength="44" required value="{{.Key}}" spellcheck="false"></label>
               <label>源 IPv4 CIDR<input name="sources" maxlength="640" value="{{.Sources}}"></label>
             </div>
@@ -132,9 +136,8 @@
           <form data-dialog-form method="post" action="/">
             {{template "fields" .}}
             <div class="fields">
-              {{template "wg-entry-fields" .}}
+              <label>中转来源 IPv4<input name="relay" maxlength="15" required value="{{.Draft.Relay}}" placeholder="203.0.113.10"></label>
               <label>设备名称<input name="name" maxlength="48" placeholder="留空自动生成"></label>
-              <label>隧道 IPv4<input name="peer-address" value="{{.NextPeer}}" placeholder="自动分配"></label>
               <label>设备公钥<input name="key" maxlength="44" required spellcheck="false"></label>
               <label>源 IPv4 CIDR<input name="sources" maxlength="640" placeholder="192.168.50.10/32"><small>每个地址填写 /32，多项以空格分隔。</small></label>
             </div>
@@ -162,11 +165,9 @@
 {{define "fields"}}<input name="csrf" type="hidden" value="{{.CSRF}}"><input name="revision" type="hidden" value="{{.Revision}}">{{end}}
 
 {{define "wg-entry-fields"}}
-            <label>入口内网地址<input name="address" required value="{{.Draft.Address}}" spellcheck="false"></label>
             <label>出口网卡<input name="wan" maxlength="15" value="{{.Draft.WAN}}" placeholder="eth0"></label>
             <label>监听 IPv4<input name="wg-listen" value="{{or .Draft.Listen "0.0.0.0"}}"><small>由 nftables 按目的 IPv4 限制 WireGuard 入口。</small></label>
             <label>监听 UDP 端口<input name="port" type="number" min="1024" max="65535" required value="{{.Draft.Port}}"></label>
-            <label>中转来源 IPv4<input name="relay" maxlength="15" value="{{.Draft.Relay}}" placeholder="203.0.113.10"></label>
 {{end}}
 {{define "peer-actions"}}
 <p class="alert" hidden role="alert"></p>

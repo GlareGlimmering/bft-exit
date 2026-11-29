@@ -48,20 +48,21 @@ type panel struct {
 }
 
 type model struct {
-	Auth        bool
-	CSRF        string
-	Error       string
-	Public      string
-	Config      configuration
-	Health      health
-	VLESSUp     bool
-	Xray        bool
-	VLESSError  string
-	Revision    uint64
-	Draft       configuration
-	DraftPublic string
-	NextPeer    string
-	Notice      string
+	Auth          bool
+	CSRF          string
+	Error         string
+	Public        string
+	Config        configuration
+	Health        health
+	VLESSUp       bool
+	Xray          bool
+	VLESSError    string
+	Revision      uint64
+	Draft         configuration
+	DraftPublic   string
+	CandidateUUID string
+	UUIDProof     string
+	Notice        string
 }
 
 func main() {
@@ -234,7 +235,13 @@ func (p *panel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	// Same-origin form POSTs must retain their Origin for the CSRF check.
 	w.Header().Set("Referrer-Policy", "same-origin")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+	if r.Method == http.MethodGet && (r.URL.Path == "/logo.svg" || r.URL.Path == "/favicon.svg") {
+		data, _ := assets.ReadFile("web" + r.URL.Path)
+		w.Header().Set("Content-Type", "image/svg+xml")
+		w.Write(data)
+		return
+	}
 	if r.Method == http.MethodGet && r.URL.Path == "/form.js" {
 		data, _ := assets.ReadFile("web/form.js")
 		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
@@ -351,6 +358,7 @@ func (p *panel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func (p *panel) page(session, message string) model {
 	_, draftPublic, _ := p.wireguardIdentity(p.draft)
+	candidate := newUUID()
 	_, xrayErr := exec.LookPath("xray")
 	vlessUp := false
 	if p.config.VLESS.Enabled {
@@ -361,7 +369,7 @@ func (p *panel) page(session, message string) model {
 		Auth: true, CSRF: p.sign("csrf", session), Error: message, Public: p.public,
 		Config: p.config, Health: readHealth(p.config), Revision: p.revision,
 		VLESSUp: vlessUp, Xray: xrayErr == nil, VLESSError: p.vlessErr,
-		Draft: p.draft, DraftPublic: draftPublic, NextPeer: nextPeerAddress(p.draft),
+		Draft: p.draft, DraftPublic: draftPublic, CandidateUUID: candidate, UUIDProof: p.uuidProof(candidate),
 	}
 }
 

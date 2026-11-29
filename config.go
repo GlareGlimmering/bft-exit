@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -35,6 +36,30 @@ type peer struct {
 	Key     string `json:"key"`
 	Address string `json:"address"`
 	Sources string `json:"sources,omitempty"`
+	Relay   string `json:"relay,omitempty"`
+}
+
+func (c configuration) RelayFor(p peer) string {
+	if p.Relay != "" {
+		return p.Relay
+	}
+	return c.Relay
+}
+
+func (c configuration) relaySources() []string {
+	var sources []string
+	for _, p := range c.Peers {
+		relay := c.RelayFor(p)
+		if relay != "" && !slices.Contains(sources, relay) {
+			sources = append(sources, relay)
+		}
+	}
+	return sources
+}
+
+func validRelay(value string) bool {
+	ip, err := netip.ParseAddr(value)
+	return err == nil && ip.Is4() && ip.IsGlobalUnicast() && !ip.IsLinkLocalUnicast()
 }
 
 func hostSources(p peer) []string {
@@ -59,14 +84,11 @@ func validate(c configuration, ownKey string) error {
 	if c.WAN != "" && (!validInterface.MatchString(c.WAN) || c.WAN == "lo" || c.WAN == interfaceName) {
 		return errors.New("出口网卡名称无效")
 	}
-	if c.Relay != "" {
-		relay, err := netip.ParseAddr(c.Relay)
-		if err != nil || !relay.Is4() || !relay.IsGlobalUnicast() || relay.IsLinkLocalUnicast() {
-			return errors.New("请输入中转机的实际 IPv4 来源地址")
-		}
+	if c.Relay != "" && !validRelay(c.Relay) {
+		return errors.New("请输入中转机的实际 IPv4 来源地址")
 	}
-	if c.Enabled && (c.Relay == "" || c.WAN == "") {
-		return errors.New("启用前须填写出口网卡及中转来源 IPv4")
+	if c.Enabled && c.WAN == "" {
+		return errors.New("启用前须填写出口网卡")
 	}
 	keys := map[string]bool{ownKey: true}
 	addresses := map[netip.Addr]bool{tunnel.Addr(): true}
@@ -74,6 +96,9 @@ func validate(c configuration, ownKey string) error {
 		return errors.New("最多可登记 128 个 Peer")
 	}
 	for _, p := range c.Peers {
+		if relay := c.RelayFor(p); (c.Enabled || relay != "") && !validRelay(relay) {
+			return errors.New("请输入 Peer 的中转来源 IPv4")
+		}
 		if p.Name == "" || len([]rune(p.Name)) > 48 {
 			return errors.New("Peer 名称须为 1–48 个字符")
 		}

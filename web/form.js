@@ -5,6 +5,14 @@ document.addEventListener('click', event => {
   if (open) document.getElementById(open.dataset.openDialog)?.showModal();
   const close = event.target.closest('[data-close-dialog]');
   if (close) close.closest('dialog').close();
+  const rotate = event.target.closest('[data-rotate-uuid]');
+  if (rotate) {
+    const requested = rotate.form.elements['rotate-uuid'];
+    const uuid = rotate.form.querySelector('[data-current-uuid]');
+    requested.value = requested.value === '1' ? '0' : '1';
+    uuid.value = requested.value === '1' ? rotate.form.elements['candidate-uuid'].value : uuid.defaultValue;
+    rotate.textContent = requested.value === '1' ? '取消轮换' : '随机轮换';
+  }
 });
 
 document.addEventListener('submit', async event => {

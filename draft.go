@@ -2,6 +2,7 @@ package main
 
 import (
 	"crypto/ecdh"
+	"crypto/hmac"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
@@ -91,15 +92,18 @@ func (p *panel) saveVLESS(r *http.Request) error {
 	v.Enabled = true
 	v.Listen = strings.TrimSpace(form.Get("vless-listen"))
 	v.Port, _ = strconv.Atoi(form.Get("vless-port"))
-	v.Users = strings.Fields(strings.ToLower(form.Get("vless-users")))
-	if len(v.Users) == 0 {
-		var id [16]byte
-		if _, err := rand.Read(id[:]); err != nil {
-			return err
+	if len(v.Users) == 0 || form.Get("rotate-uuid") == "1" {
+		uuid, proof := form.Get("candidate-uuid"), form.Get("candidate-proof")
+		if !uuidPattern.MatchString(uuid) || !hmac.Equal([]byte(proof), []byte(p.uuidProof(uuid))) {
+			return errors.New("UUID 草稿已失效，请刷新页面")
 		}
-		id[6] = id[6]&0x0f | 0x40
-		id[8] = id[8]&0x3f | 0x80
-		v.Users = []string{fmt.Sprintf("%x-%x-%x-%x-%x", id[:4], id[4:6], id[6:8], id[8:10], id[10:])}
+		users := append([]string(nil), v.Users...)
+		if len(users) == 0 {
+			users = append(users, uuid)
+		} else {
+			users[0] = uuid
+		}
+		v.Users = users
 	}
 	cert, err := uploaded(r, "vless-cert")
 	if err != nil {
@@ -130,6 +134,20 @@ func (p *panel) saveVLESS(r *http.Request) error {
 	return p.saveDraft(next)
 }
 
+func (p *panel) uuidProof(uuid string) string {
+	return p.sign("vless-uuid-"+strconv.FormatUint(p.revision, 10), uuid)
+}
+
+func newUUID() string {
+	var id [16]byte
+	if _, err := rand.Read(id[:]); err != nil {
+		return ""
+	}
+	id[6] = id[6]&0x0f | 0x40
+	id[8] = id[8]&0x3f | 0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", id[:4], id[4:6], id[6:8], id[8:10], id[10:])
+}
+
 func nextPeerAddress(c configuration) string {
 	subnet, err := netip.ParsePrefix(c.Address)
 	if err != nil {
@@ -151,11 +169,9 @@ func (p *panel) saveWireGuard(r *http.Request, action string) error {
 	form := r.PostForm
 	next := p.draft
 	next.Peers = append([]peer(nil), next.Peers...)
-	if action == "wg-save" || (action == "wg-peer" && form.Has("wg-listen")) {
+	if action == "wg-save" {
 		next.Port, _ = strconv.Atoi(form.Get("port"))
 		next.Listen = strings.TrimSpace(form.Get("wg-listen"))
-		next.Address = strings.TrimSpace(form.Get("address"))
-		next.Relay = strings.TrimSpace(form.Get("relay"))
 		next.WAN = strings.TrimSpace(form.Get("wan"))
 	}
 	switch action {
@@ -166,24 +182,31 @@ func (p *panel) saveWireGuard(r *http.Request, action string) error {
 		}
 		next.WGKey = base64.StdEncoding.EncodeToString(key.Bytes())
 	case "wg-peer":
-		address := strings.TrimSpace(form.Get("peer-address"))
 		old := form.Get("old-key")
-		if address == "" {
+		index := -1
+		address := ""
+		if old == "" {
 			address = nextPeerAddress(next)
+		} else {
+			index = peerIndex(next.Peers, old)
+			if index < 0 {
+				return errors.New("Peer 已变更，请刷新")
+			}
+			address = next.Peers[index].Address
+		}
+		relay := strings.TrimSpace(form.Get("relay"))
+		if !validRelay(relay) {
+			return errors.New("请输入 Peer 的中转来源 IPv4")
 		}
 		name := strings.TrimSpace(form.Get("name"))
 		if name == "" {
 			name = "Peer " + address
 		}
 		entry := peer{Name: name, Address: address, Key: strings.TrimSpace(form.Get("key")),
-			Sources: strings.Join(strings.Fields(form.Get("sources")), " ")}
-		if old == "" {
+			Sources: strings.Join(strings.Fields(form.Get("sources")), " "), Relay: relay}
+		if index < 0 {
 			next.Peers = append(next.Peers, entry)
 		} else {
-			index := peerIndex(next.Peers, old)
-			if index < 0 {
-				return errors.New("Peer 已变更，请刷新")
-			}
 			next.Peers[index] = entry
 		}
 	case "wg-remove":
@@ -200,7 +223,7 @@ func (p *panel) saveWireGuard(r *http.Request, action string) error {
 	if err := validate(next, public); err != nil {
 		return err
 	}
-	if next.WAN != "" && next.Relay != "" {
+	if next.WAN != "" {
 		_, table, err := checkOwnership()
 		if err != nil {
 			return err
