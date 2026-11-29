@@ -162,7 +162,7 @@ func TestOrdinaryListenerPreservesLegacyWireGuardState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !saved.Enabled || saved.Port != 51900 || saved.Relay != "203.0.113.10" ||
+	if !saved.Enabled || saved.Port != 51900 || saved.Address != "10.78.0.1/24" || saved.Relay != "203.0.113.10" ||
 		saved.VLESS.Port != 8443 || saved.VLESS.Enabled || p.draft.VLESS.Port != 9443 {
 		t.Fatal("draft must preserve active WireGuard and VLESS settings")
 	}

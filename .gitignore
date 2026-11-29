@@ -1,3 +1,9 @@
 /dist/
 /bft-exit
 /bft-exit.exe
+config.json
+draft.json
+xray.json
+*.key
+*.pem
+*.crt
