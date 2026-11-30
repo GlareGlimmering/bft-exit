@@ -8,6 +8,7 @@ import (
 	"net/netip"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -171,7 +172,7 @@ func (n network) apply(c configuration) error {
 	}
 	var wg strings.Builder
 	fmt.Fprintf(&wg, "[Interface]\nPrivateKey = %s\nListenPort = %d\n", n.privateKey, c.Port)
-	for _, p := range c.Peers {
+	for _, p := range c.activePeers() {
 		fmt.Fprintf(&wg, "\n[Peer]\nPublicKey = %s\nAllowedIPs = %s\n", p.Key, strings.Join(hostSources(p), ", "))
 	}
 	if _, err := run("ip", "", "address", "add", c.Address, "dev", interfaceName); err != nil {
@@ -180,7 +181,7 @@ func (n network) apply(c configuration) error {
 	if _, err := run("ip", "", "link", "set", "dev", interfaceName, "up"); err != nil {
 		return err
 	}
-	for _, p := range c.Peers {
+	for _, p := range c.activePeers() {
 		for _, source := range hostSources(p)[1:] {
 			if _, err := run("ip", "", "-4", "route", "add", source, "dev", interfaceName); err != nil {
 				return err
@@ -189,6 +190,62 @@ func (n network) apply(c configuration) error {
 	}
 	_, err = run("wg", wg.String(), "setconf", interfaceName, "/dev/stdin")
 	return err
+}
+
+func updatePeer(next configuration, p peer) error {
+	hasLink, hasTable, err := checkOwnership()
+	if err != nil {
+		return err
+	}
+	if !hasLink || !hasTable {
+		return errors.New("WireGuard 入口未就绪，请检查入口状态后重试")
+	}
+
+	type change struct {
+		apply func() error
+		undo  func() error
+	}
+	sources := hostSources(p)
+	var changes []change
+	for _, source := range sources[1:] {
+		route := func(action string) error {
+			_, err := run("ip", "", "-4", "route", action, source, "dev", interfaceName)
+			return err
+		}
+		changes = append(changes, change{
+			apply: func() error { return route("add") },
+			undo:  func() error { return route("del") },
+		})
+	}
+	setPeer := func(args ...string) error {
+		_, err := run("wg", "", append([]string{"set", interfaceName, "peer", p.Key}, args...)...)
+		return err
+	}
+	changes = append(changes, change{
+		apply: func() error { return setPeer("allowed-ips", strings.Join(sources, ",")) },
+		undo:  func() error { return setPeer("remove") },
+	})
+	if p.Disabled {
+		slices.Reverse(changes)
+		for i := range changes {
+			changes[i].apply, changes[i].undo = changes[i].undo, changes[i].apply
+		}
+	}
+	// nft applies the batch atomically. Run it last so only the peer and routes
+	// need to be rolled back if it fails.
+	changes = append(changes, change{apply: func() error {
+		_, err := run("nft", firewall(next, true), "-f", "-")
+		return err
+	}})
+	for i, step := range changes {
+		if err := step.apply(); err != nil {
+			for j := i - 1; j >= 0; j-- {
+				err = errors.Join(err, changes[j].undo())
+			}
+			return err
+		}
+	}
+	return nil
 }
 
 type traffic struct {
@@ -277,7 +334,7 @@ func readHealth(c configuration) health {
 		live[prefix] = true
 	}
 	subnet := netip.MustParsePrefix(c.Address).Masked()
-	for _, p := range c.Peers {
+	for _, p := range c.activePeers() {
 		entry := h.Traffic[p.Key]
 		entry.Route = "就绪"
 		if !h.Up || !live[subnet] || entry.Handshake == "" {

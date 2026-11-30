@@ -36,7 +36,7 @@ func hostRules(c configuration) string {
 			fmt.Fprintf(&b, "add rule inet filter %s iifname %q ip saddr %s%s udp dport %d accept\n",
 				hostInput, c.WAN, source, destination, c.Port)
 		}
-		for _, peer := range c.Peers {
+		for _, peer := range c.activePeers() {
 			for _, source := range hostSources(peer) {
 				fmt.Fprintf(&b, "add rule inet filter %s iifname %q oifname %q ip saddr %s accept\n",
 					hostForward, interfaceName, c.WAN, source)

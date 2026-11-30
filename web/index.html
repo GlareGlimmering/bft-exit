@@ -157,16 +157,18 @@
       </section>
       <section class="card">
         <h3>Peer</h3>
-        <p class="entry-note">Peer 共用监听地址和 UDP 端口。中转来源会加入入口防火墙白名单。</p>
+        <p class="entry-note">Peer 共用监听地址和 UDP 端口。已开启 Peer 的中转来源会加入入口防火墙白名单。</p>
         {{range $i, $peer := .Config.Peers}}
         {{$t := index $.Health.Traffic .Key}}
         <div class="peer-row">
-          <div><strong>{{.Name}}</strong> · {{.Address}}{{if .Sources}} · {{.Sources}}{{end}}{{if $t.Handshake}} · {{$t.Handshake}}{{end}}</div>
-          <button type="button" class="quiet" data-open-dialog="peer-{{$i}}">编辑</button>
-          <form method="post" action="/">
+          <div><strong>{{.Name}}</strong> · {{.Address}}{{if .Sources}} · {{.Sources}}{{end}} · {{if .Enabled}}已开启{{if $t.Handshake}} · {{$t.Handshake}}{{end}}{{else}}已关闭{{end}}</div>
+          <form method="post" action="/" class="entry-controls">
             {{template "fields" $}}
             <input type="hidden" name="old-key" value="{{.Key}}">
+            <button type="button" class="quiet" data-open-dialog="peer-{{$i}}">编辑</button>
+            <button class="quiet" name="action" value="wg-peer-{{if .Enabled}}stop{{else}}start{{end}}" role="switch" aria-label="{{.Name}}" aria-checked="{{.Enabled}}" data-start>{{if .Enabled}}关闭{{else}}开启{{end}}</button>
             <button class="danger" name="action" value="wg-remove" data-confirm="删除此 Peer？已启用的线路会短暂中断。">删除</button>
+            <span class="pending" hidden role="status">正在切换…</span>
           </form>
         </div>
         <dialog class="entry-editor" id="peer-{{$i}}" aria-labelledby="peer-{{$i}}-title">

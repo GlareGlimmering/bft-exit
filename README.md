@@ -7,7 +7,7 @@ BFT Exit is the Linux endpoint manager for Better Fingerprint Transmission. It c
 ## Features
 
 - Manage multiple VLESS over TLS listeners independently. Each listener can be viewed, edited, enabled, disabled, or removed. New listeners get a generated UUID and can use a shared certificate or a dedicated certificate.
-- Manage multiple WireGuard peers with public-key authentication, relay source IPv4 filtering, and per-peer device source addresses. Peers share one UDP listener.
+- Manage and independently enable or disable WireGuard peers with public-key authentication, relay source IPv4 filtering, and per-peer device source addresses. Peers share one UDP listener.
 - Integrate with the host's nftables rules to allow traffic from designated relay addresses and automatically restore managed WireGuard forwarding and NAT rules.
 - Access the management panel on a loopback address. When configured, the signed-in header shows a masked public IPv4 address that can be copied in full.
 

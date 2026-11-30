@@ -335,6 +335,10 @@ func (p *panel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			data.Notice = "配置已保存"
 		case "vless-delete":
 			data.Notice = "普通入站已删除"
+		case "wg-peer-start":
+			data.Notice = "Peer 已开启"
+		case "wg-peer-stop":
+			data.Notice = "Peer 已关闭"
 		}
 		p.render(w, http.StatusOK, data)
 		return
@@ -375,6 +379,9 @@ func (p *panel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		err = p.changeVLESS(r.PostForm.Get("inbound-id"), action)
 	case "wg-save", "wg-peer", "wg-remove", "wg-rotate":
 		err = p.saveWireGuard(r, action)
+	case "wg-peer-start", "wg-peer-stop":
+		status = action
+		err = p.changePeerState(r.PostForm.Get("old-key"), action == "wg-peer-stop")
 	default:
 		err = errors.New("未知操作")
 	}

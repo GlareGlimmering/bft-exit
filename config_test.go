@@ -45,6 +45,35 @@ func TestConfigValidation(t *testing.T) {
 	}
 }
 
+func TestPeerSwitchPersistsAcrossReload(t *testing.T) {
+	dir := t.TempDir()
+	if err := initState(dir); err != nil {
+		t.Fatal(err)
+	}
+	c, err := loadConfig(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Peers = []peer{{Key: "first"}, {Key: "second"}}
+	p := &panel{stateDir: dir, config: c}
+	if err := p.changePeerState("first", true); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := loadConfig(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.Peers[0].Enabled() || !saved.Peers[1].Enabled() {
+		t.Fatal("switch did not persist for just the selected peer")
+	}
+	if err := p.changePeerState("first", false); err != nil {
+		t.Fatal(err)
+	}
+	if len(p.config.activePeers()) != 2 {
+		t.Fatal("re-enabling the selected peer did not restore both peers")
+	}
+}
+
 func TestManagementSession(t *testing.T) {
 	dir := t.TempDir()
 	if err := initState(dir); err != nil {

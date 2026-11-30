@@ -232,6 +232,7 @@ func (p *panel) saveWireGuard(r *http.Request, action string) error {
 		if index < 0 {
 			next.Peers = append(next.Peers, entry)
 		} else {
+			entry.Disabled = next.Peers[index].Disabled
 			next.Peers[index] = entry
 		}
 	case "wg-remove":
@@ -243,6 +244,33 @@ func (p *panel) saveWireGuard(r *http.Request, action string) error {
 	}
 	next.Enabled = wireGuardEnabled(next)
 	return p.applyConfig(next, false)
+}
+
+func (p *panel) changePeerState(key string, disabled bool) error {
+	next := p.config
+	next.Peers = slices.Clone(next.Peers)
+	index := peerIndex(next.Peers, key)
+	if index < 0 {
+		return errors.New("Peer 已变更，请刷新")
+	}
+	entry := &next.Peers[index]
+	if entry.Disabled == disabled {
+		return nil
+	}
+	entry.Disabled = disabled
+	if err := p.commitConfig(next, func() error {
+		if !next.Enabled {
+			return nil
+		}
+		return updatePeer(next, *entry)
+	}); err != nil {
+		return err
+	}
+	if p.stateDir == defaultStateDir {
+		p.reconcileFirewallLocked()
+	}
+	p.lastErr = ""
+	return nil
 }
 
 func peerIndex(entries []peer, key string) int {
@@ -303,21 +331,29 @@ func (p *panel) applyConfig(next configuration, ordinary bool) error {
 			return nil
 		}
 	}
+	if err := p.commitConfig(next, apply); err != nil {
+		return err
+	}
+	p.net, p.public = newNetwork, public
+	if p.stateDir == defaultStateDir {
+		p.reconcileFirewallLocked()
+	}
+	if ordinary {
+		p.vlessErr = ""
+	} else {
+		p.lastErr = ""
+	}
+	return nil
+}
+
+func (p *panel) commitConfig(next configuration, apply func() error) error {
 	if err := writeConfig(p.stateDir, next); err != nil {
 		return err
 	}
 	if err := apply(); err != nil {
 		return errors.Join(err, writeConfig(p.stateDir, p.config))
 	}
-	p.config, p.net, p.public = next, newNetwork, public
-	if p.stateDir == defaultStateDir {
-		p.reconcileFirewallLocked()
-	}
+	p.config = next
 	p.revision++
-	if ordinary {
-		p.vlessErr = ""
-	} else {
-		p.lastErr = ""
-	}
 	return nil
 }

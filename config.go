@@ -33,11 +33,18 @@ type configuration struct {
 }
 
 type peer struct {
-	Name    string `json:"name"`
-	Key     string `json:"key"`
-	Address string `json:"address"`
-	Sources string `json:"sources,omitempty"`
-	Relay   string `json:"relay,omitempty"`
+	Name     string `json:"name"`
+	Key      string `json:"key"`
+	Address  string `json:"address"`
+	Sources  string `json:"sources,omitempty"`
+	Relay    string `json:"relay,omitempty"`
+	Disabled bool   `json:"disabled,omitempty"`
+}
+
+func (p peer) Enabled() bool { return !p.Disabled }
+
+func (c configuration) activePeers() []peer {
+	return slices.DeleteFunc(slices.Clone(c.Peers), func(p peer) bool { return p.Disabled })
 }
 
 func (c configuration) RelayFor(p peer) string {
@@ -49,7 +56,7 @@ func (c configuration) RelayFor(p peer) string {
 
 func (c configuration) relaySources() []string {
 	var sources []string
-	for _, p := range c.Peers {
+	for _, p := range c.activePeers() {
 		relay := c.RelayFor(p)
 		if relay != "" && !slices.Contains(sources, relay) {
 			sources = append(sources, relay)
