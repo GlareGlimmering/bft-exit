@@ -41,6 +41,10 @@ p, small, dt { color: var(--muted); }
 .status div, .card { border: 1px solid var(--line); background: #fff; border-radius: .65rem; padding: 1rem; }
 .status dt, small { font-size: .82rem; }
 .status dd { margin: .4rem 0 0; font-weight: 720; }
+.inbound-status { display: inline-flex; align-items: center; gap: .45em; white-space: nowrap; }
+.inbound-status::before { content: ''; width: .55em; height: .55em; border-radius: 50%; background: #788783; }
+.inbound-status.is-up::before { background: #168057; }
+.inbound-status.is-pending::before { background: #b56516; }
 .card { margin-bottom: 1rem; padding: clamp(1rem, 3vw, 1.5rem); }
 .fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .85rem 1rem; }
 label { display: grid; align-content: start; gap: .4rem; font-size: .88rem; font-weight: 650; }

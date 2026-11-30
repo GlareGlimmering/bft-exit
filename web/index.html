@@ -69,7 +69,7 @@
             <th scope="row"><button type="button" class="entry-name" data-open-dialog="ordinary-{{.ID}}">{{.Name}}</button></th>
             <td>{{.ListenAddress}}:{{.Port}}</td>
             <td>VLESS + TLS</td>
-            <td>{{if .Enabled}}{{if $.VLESSUp}}在线{{else}}未运行{{end}}{{else}}已关闭{{end}}</td>
+            <td>{{if .Enabled}}{{if $.VLESSUp}}{{template "inbound-status" "在线"}}{{else}}{{template "inbound-status" "未运行"}}{{end}}{{else}}{{template "inbound-status" "已关闭"}}{{end}}</td>
             <td><form method="post" action="/" class="entry-controls">
               {{template "fields" $}}
               <input type="hidden" name="inbound-id" value="{{.ID}}">
@@ -127,7 +127,7 @@
     {{else}}
     <section class="region" id="wireguard">
       <dl class="status">
-        <div><dt>入口</dt><dd>{{if .Health.Up}}在线 · {{.Config.Port}}/UDP{{else if .Config.Enabled}}未运行{{else}}待配置{{end}}</dd></div>
+        <div><dt>入口</dt><dd>{{if .Health.Up}}{{template "inbound-status" "在线"}} · {{.Config.Port}}/UDP{{else if .Config.Enabled}}{{template "inbound-status" "未运行"}}{{else}}{{template "inbound-status" "待配置"}}{{end}}</dd></div>
         <div><dt>防火墙</dt><dd>{{if .Health.Guard}}已加载{{else}}未加载{{end}}</dd></div>
         <div><dt>IPv4 转发</dt><dd>{{if .Health.Forward}}已启用{{else}}未启用{{end}}</dd></div>
         <div><dt>Peer 数量</dt><dd>{{len .Config.Peers}}</dd></div>
@@ -161,7 +161,7 @@
         {{range $i, $peer := .Config.Peers}}
         {{$t := index $.Health.Traffic .Key}}
         <div class="peer-row">
-          <div><strong>{{.Name}}</strong> · {{.Address}}{{if .Sources}} · {{.Sources}}{{end}} · {{if .Enabled}}已开启{{if $t.Handshake}} · {{$t.Handshake}}{{end}}{{else}}已关闭{{end}}</div>
+          <div><strong>{{.Name}}</strong> · {{.Address}}{{if .Sources}} · {{.Sources}}{{end}} · {{if .Enabled}}{{if and $.Health.Up $t.Handshake}}{{template "inbound-status" "已开启"}} · {{$t.Handshake}}{{else}}{{template "inbound-status" "未运行"}}{{end}}{{else}}{{template "inbound-status" "已关闭"}}{{end}}</div>
           <form method="post" action="/" class="entry-controls">
             {{template "fields" $}}
             <input type="hidden" name="old-key" value="{{.Key}}">
@@ -229,4 +229,7 @@
 {{define "peer-actions"}}
 <p class="alert" hidden role="alert"></p>
 <div class="actions"><button type="button" class="quiet" data-close-dialog>取消</button><button name="action" value="wg-peer">保存</button></div>
+{{end}}
+{{define "inbound-status"}}
+<span class="inbound-status{{if or (eq . "在线") (eq . "已开启")}} is-up{{else if eq . "未运行"}} is-pending{{end}}">{{.}}</span>
 {{end}}

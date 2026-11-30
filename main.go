@@ -84,7 +84,8 @@ type model struct {
 
 func main() {
 	flag.Usage = func() {
-		fmt.Fprintf(flag.CommandLine.Output(), "Usage: bft-exit [-state-dir DIR] [-listen 127.0.0.1:8000] {init|serve|down}\n")
+		fmt.Fprintln(flag.CommandLine.Output(), "Usage: bftexit [-state-dir DIR] [-listen 127.0.0.1:8000] {init|serve|down}")
+		fmt.Fprintln(flag.CommandLine.Output(), "       bftexit uninstall [--purge]")
 	}
 	dir := flag.String("state-dir", defaultStateDir, "configuration and key directory")
 	address := flag.String("listen", "127.0.0.1:8000", "loopback HTTP listener")
@@ -95,9 +96,12 @@ func main() {
 }
 
 func start(dir, address string, args []string) error {
+	if len(args) > 0 && args[0] == "uninstall" {
+		return uninstall(dir, args[1:], os.Stdin, os.Stdout)
+	}
 	if len(args) != 1 {
 		flag.Usage()
-		return errors.New("choose init, serve or down")
+		return errors.New("choose init, serve, down or uninstall")
 	}
 	switch args[0] {
 	case "init":

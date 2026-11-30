@@ -26,6 +26,7 @@ On the test host:
 ```sh
 sudo apt-get install -y wireguard-tools iproute2 nftables
 sudo install -m 0755 bft-exit /usr/local/bin/bft-exit
+sudo ln -s /usr/local/bin/bft-exit /usr/local/bin/bftexit
 sudo install -m 0644 deploy/bft-exit.service /etc/systemd/system/bft-exit.service
 sudo install -m 0644 deploy/bft-exit-vless.service /etc/systemd/system/bft-exit-vless.service
 sudo /usr/local/bin/bft-exit init
@@ -63,6 +64,12 @@ chain bft_exit_forward {
 Add `jump bft_exit_input` and `jump bft_exit_forward` in the corresponding `input` and `forward` base chains. In the input chain, put the jump after loopback allowances and rules that drop invalid connections, and before broad port allowances. Keep the host's SSH access and other service policies. Validate the persistent rules with `sudo nft -c -f /etc/nftables.conf` before reloading. Verify reachability from the relay after the reload.
 
 BFT Exit manages the contents of the two dedicated chains and the `inet bft_exit` table. Editing the WireGuard listener or a peer can briefly interrupt active connections. Keep backups of `/var/lib/bft-exit` private because they contain management credentials and private keys.
+
+## Uninstall
+
+Run `sudo bftexit uninstall` and type `UNINSTALL` to remove the services, program, and managed network rules while keeping settings and keys. For a clean installation test, use `sudo bftexit uninstall --purge` instead and type `PURGE` to delete settings, keys, and certificates as well. Back up any data you want to reuse before purging.
+
+The command leaves nftables and shared dependencies installed. It empties the two BFT Exit integration chains and keeps their definitions and jumps available for reinstall.
 
 ## Roadmap
 
