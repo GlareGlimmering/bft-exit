@@ -2,26 +2,26 @@
 
 ![BFT Exit](docs/bft.svg)
 
-BFT Exit 是 Better Fingerprint Transmission 的 Linux 落地端面板，用于管理受控网络实验的末端节点。可在受控观测点把多段传输与直连基线进行对照。
+BFT Exit is the Linux endpoint manager for Better Fingerprint Transmission. It configures the final node of a controlled network experiment. Compare captures from controlled observation points against a direct baseline to evaluate how network characteristics change along a route.
 
-## 已实现
+## Features
 
-- 普通入站支持多条 VLESS + TLS 记录，可分别查看、编辑、启停和删除。新增时生成 UUID，可使用共享证书或为该条入站单独上传证书。
-- WireGuard 入站可管理多个 Peer，按公钥认证，并为各 Peer 配置中转来源和实验设备源地址。当前 Peer 共用一个 UDP 监听端口。
-- 接入宿主机 nftables 后，面板按指定的中转来源管理 TCP 和 UDP 放行，并自动恢复 WireGuard 转发和 NAT 规则。
-- 管理页面监听本机回环地址，可通过 SSH 端口转发访问。配置公网 IPv4 后，登录页头可复制完整地址。
+- Manage multiple VLESS over TLS listeners independently. Each listener can be viewed, edited, enabled, disabled, or removed. New listeners get a generated UUID and can use a shared certificate or a dedicated certificate.
+- Manage multiple WireGuard peers with public-key authentication, relay source IPv4 filtering, and per-peer device source addresses. Peers share one UDP listener.
+- Integrate with the host's nftables rules to allow traffic from designated relay addresses and automatically restore managed WireGuard forwarding and NAT rules.
+- Access the management panel on a loopback address. When configured, the signed-in header shows a masked public IPv4 address that can be copied in full.
 
-## 安装
+## Installation
 
-建议使用独立 Ubuntu 实验机。需要 Go 1.23 或更新版本用于构建，运行主机需要 systemd、WireGuard 内核支持、`wireguard-tools`、`iproute2` 和 `nftables`。使用普通入站还需预装在系统 PATH 中的 Xray。
+Use a dedicated Ubuntu test host. Build with Go 1.23 or later. The host needs systemd, WireGuard kernel support, `wireguard-tools`, `iproute2`, and `nftables`. Ordinary listeners also require an existing Xray executable on the system PATH.
 
-在仓库根目录构建。若在另一台机器构建，请确保目标架构与落地机一致，再把二进制和两个 unit 文件复制过去。
+Build from the repository root for the host's CPU architecture. If building on a different architecture, set `GOARCH` for the target. Copy the executable and both unit files to the test host.
 
 ```sh
 CGO_ENABLED=0 GOOS=linux go build -trimpath -o bft-exit .
 ```
 
-在落地机安装并启动面板：
+On the test host:
 
 ```sh
 sudo apt-get install -y wireguard-tools iproute2 nftables
@@ -33,21 +33,23 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now bft-exit
 ```
 
-在落地机用 `sudo cat /var/lib/bft-exit/admin.key` 读取管理密钥。在本地运行 `ssh -N -L 127.0.0.1:8000:127.0.0.1:8000 <ssh-host>`，用浏览器打开 `http://127.0.0.1:8000` 并登录。也可用受 Cloudflare Access 保护的 Cloudflare Tunnel 管理域名访问该回环地址，保留原请求 Host。
+Read the management key on the test host with `sudo cat /var/lib/bft-exit/admin.key`. On your workstation, run `ssh -N -L 127.0.0.1:8000:127.0.0.1:8000 <ssh-host>`, then open `http://127.0.0.1:8000` and sign in. You can also publish the loopback service through a Cloudflare Tunnel protected by Cloudflare Access. Preserve the original HTTP Host header.
 
-启用实验入站前先完成[宿主机防火墙接入](#宿主机防火墙接入)。云安全组如有使用，需单独放行实际使用的协议和端口。
+Complete [host firewall integration](#host-firewall-integration) before enabling listeners. Configure any provider firewall separately for the protocols and ports in use.
 
-## 使用
+## Setup
 
-**普通入站。** 打开「证书管理」上传共享 PEM 证书链和私钥，也可以在新增入站时上传专用证书。点击「新增入站」，填写名称、监听 IPv4、TCP 端口和中转来源 IPv4，选择证书来源后保存。中转端需要填写匹配的地址、端口、UUID 和 TLS 域名，并信任签发证书的 CA。使用 VLESS TCP（RAW）+ TLS，Flow 留空。
+The menu names below are English translations of the current interface.
 
-**WireGuard 入站。** 先在宿主机启用 IPv4 转发并持久化 `net.ipv4.ip_forward=1`。在面板设置出口网卡和 UDP 端口，添加 Peer，填写中转来源 IPv4、设备公钥及需要转发的设备源 IPv4 `/32`。面板分配 Peer 的隧道地址，并在出口网卡和 Peer 配置齐备时自动启动。将落地公钥同步到本地端，并让中转的 UDP 目标指向同一落地端口。核对最近握手，再从测试设备发起新连接。
+**Ordinary inbound.** Upload a shared PEM certificate chain and private key in **Certificate Management**, or upload a dedicated pair when adding a listener. Enter a name, listening IPv4 address, TCP port, and relay source IPv4 address. Select the certificate and save. Configure the relay with the matching endpoint, UUID, and TLS server name, and trust the issuing CA. Use VLESS TCP (RAW) with TLS and leave Flow empty.
 
-如需在页头显示公网 IPv4，在 `/etc/default/bft-exit` 设置 `BFT_EXIT_PUBLIC_IPV4` 后重启面板。云主机如通过 NAT 提供公网访问，请填写云平台分配的公网地址。
+**WireGuard inbound.** Enable and persist `net.ipv4.ip_forward=1` on the host. Set the uplink and UDP listener in the panel. Add a peer with the relay source IPv4, device public key, and any device source IPv4 `/32` addresses. The panel assigns a tunnel address and starts WireGuard once the uplink and at least one peer are configured. Add the exit public key to the local endpoint and point the relay's UDP target to the same exit port. Check the handshake and open a new connection from the test device.
 
-## 宿主机防火墙接入
+To show the exit's public IPv4 in the header, set `BFT_EXIT_PUBLIC_IPV4` in `/etc/default/bft-exit` and restart the panel. On a host behind provider NAT, use the public address assigned by the provider.
 
-当前安装方式需要一次性接入宿主机 nftables。以已有的 `table inet filter` 为例，在表内增加两个普通链：
+## Host firewall integration
+
+The current installation requires a one-time nftables setup. In the existing `table inet filter`, add two regular chains:
 
 ```nft
 chain bft_exit_input {
@@ -58,16 +60,17 @@ chain bft_exit_forward {
 }
 ```
 
-在 `input` 和 `forward` 基础链分别加入 `jump bft_exit_input` 和 `jump bft_exit_forward`。把输入跳转放在回环放行和无效连接丢弃规则之后，并放在可能覆盖托管端口的宽泛放行规则之前。保留宿主机原有 SSH 放行和其他服务策略。重载前用 `sudo nft -c -f /etc/nftables.conf` 校验，重载后从中转机确认实际可达。
+Add `jump bft_exit_input` and `jump bft_exit_forward` in the corresponding `input` and `forward` base chains. In the input chain, put the jump after loopback allowances and rules that drop invalid connections, and before broad port allowances. Keep the host's SSH access and other service policies. Validate the persistent rules with `sudo nft -c -f /etc/nftables.conf` before reloading. Verify reachability from the relay after the reload.
 
-面板负责专用链中的规则和 `inet bft_exit` 表。更改 WireGuard 入口或 Peer 时可能短暂中断连接。备份 `/var/lib/bft-exit` 时应把它作为含管理密钥和私钥的私有数据保存。
+BFT Exit manages the contents of the two dedicated chains and the `inet bft_exit` table. Editing the WireGuard listener or a peer can briefly interrupt active connections. Keep backups of `/var/lib/bft-exit` private because they contain management credentials and private keys.
 
-## 开发路线
+## Roadmap
 
-- 普通线路增加中转到落地的 HY2（QUIC/UDP）选项，使用私有 CA 和每台中转独立的随机凭据。待现有线路完成端到端验收后再开发。
-- WireGuard Peer 独立 UDP 端口留待讨论，涉及独立接口、中转目标、回程路由和 NAT。
-- 未来安装器初始化时统一切换到 nftables。届时 README 与安装器须显著警告原防火墙策略将被替换，安装器使用红色警告。优先检测现用 SSH 监听端口，结果不明确时要求手动输入，无法确认则停止安装。应用前校验规则，保留 SSH 访问，并确保 nftables 运行和开机启用。
+- Use English as the primary interface language and offer Simplified Chinese as a secondary language.
+- Consider HY2 over QUIC/UDP for the relay-to-exit leg of ordinary routes once the current routes pass end-to-end acceptance. Use a private CA and a separate random credential per relay.
+- Discuss optional dedicated WireGuard UDP ports per peer, including interfaces, relay targets, return routes, and NAT.
+- For future fresh installs, standardize on nftables. The README and installer should prominently warn that the existing firewall policy will be replaced, with a red warning in the installer. Detect the active SSH port when possible and require manual input if unclear. Stop installation if the port cannot be confirmed. Validate the new rules before applying them, preserve SSH access, and leave nftables running and enabled at boot.
 
-## 使用范围
+## Intended use
 
-本项目仅供学习和授权的网络实验。使用时请遵守所在地适用的法律法规，并仅在有权管理或已获授权的设备和网络上开展测试。
+BFT Exit is for learning and authorized network experiments only. Follow applicable local laws and use it only on devices and networks you own or have permission to test.
