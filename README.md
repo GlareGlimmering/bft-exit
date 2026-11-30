@@ -13,26 +13,16 @@ BFT Exit is the Linux endpoint manager for Better Fingerprint Transmission. It c
 
 ## Installation
 
-Use a dedicated Ubuntu test host. Build with Go 1.23 or later. The host needs systemd, WireGuard kernel support, `wireguard-tools`, `iproute2`, and `nftables`. Ordinary listeners also require an existing Xray executable on the system PATH.
-
-Build from the repository root for the host's CPU architecture. If building on a different architecture, set `GOARCH` for the target. Copy the executable and both unit files to the test host.
+On a dedicated Ubuntu 24.04 test host, run the installer from the development checkout. It installs Go 1.24 and the host tools, builds for the host architecture, and initializes and starts the panel. Ordinary listeners require an existing Xray executable on the system PATH.
 
 ```sh
-CGO_ENABLED=0 GOOS=linux go build -trimpath -o bft-exit .
+sudo apt-get update &&
+sudo apt-get install -y git &&
+git clone -b codex/exit-panel https://github.com/GlareGlimmering/bft-exit.git &&
+sudo sh bft-exit/install.sh
 ```
 
-On the test host:
-
-```sh
-sudo apt-get install -y wireguard-tools iproute2 nftables
-sudo install -m 0755 bft-exit /usr/local/bin/bft-exit
-sudo ln -s /usr/local/bin/bft-exit /usr/local/bin/bftexit
-sudo install -m 0644 deploy/bft-exit.service /etc/systemd/system/bft-exit.service
-sudo install -m 0644 deploy/bft-exit-vless.service /etc/systemd/system/bft-exit-vless.service
-sudo /usr/local/bin/bft-exit init
-sudo systemctl daemon-reload
-sudo systemctl enable --now bft-exit
-```
+If you already cloned the development branch, update that checkout and run its `install.sh`.
 
 Read the management key on the test host with `sudo cat /var/lib/bft-exit/admin.key`. On your workstation, run `ssh -N -L 127.0.0.1:8000:127.0.0.1:8000 <ssh-host>`, then open `http://127.0.0.1:8000` and sign in. You can also publish the loopback service through a Cloudflare Tunnel protected by Cloudflare Access. Preserve the original HTTP Host header.
 
