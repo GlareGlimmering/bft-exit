@@ -157,11 +157,11 @@
       </section>
       <section class="card">
         <h3>Peer</h3>
-        <p class="entry-note">Peer 共用监听地址和 UDP 端口。已开启 Peer 的中转来源会加入入口防火墙白名单。</p>
+        <p class="entry-note">Peer 共用监听地址和 UDP 端口。在线表示落地监听已加载该 Peer，握手时间单独显示。</p>
         {{range $i, $peer := .Config.Peers}}
         {{$t := index $.Health.Traffic .Key}}
         <div class="peer-row">
-          <div><strong>{{.Name}}</strong> · {{.Address}}{{if .Sources}} · {{.Sources}}{{end}} · {{if .Enabled}}{{if and $.Health.Up $t.Handshake}}{{template "inbound-status" "已开启"}} · {{$t.Handshake}}{{else}}{{template "inbound-status" "未运行"}}{{end}}{{else}}{{template "inbound-status" "已关闭"}}{{end}}</div>
+          <div><strong>{{.Name}}</strong> · {{.Address}}{{if .Sources}} · {{.Sources}}{{end}} · {{if .Enabled}}{{if and $.Health.Up $t.Handshake}}{{template "inbound-status" "在线"}} · {{$t.Handshake}}{{else}}{{template "inbound-status" "未运行"}}{{end}}{{else}}{{template "inbound-status" "已关闭"}}{{end}}</div>
           <form method="post" action="/" class="entry-controls">
             {{template "fields" $}}
             <input type="hidden" name="old-key" value="{{.Key}}">

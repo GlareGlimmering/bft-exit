@@ -230,6 +230,12 @@ func (p *panel) saveWireGuard(r *http.Request, action string) error {
 		entry := peer{Name: name, Address: address, Key: strings.TrimSpace(form.Get("key")),
 			Sources: strings.Join(strings.Fields(form.Get("sources")), " "), Relay: relay}
 		if index < 0 {
+			if next.WAN == "" {
+				next.WAN = defaultIPv4Uplink()
+				if next.WAN == "" {
+					return errors.New("无法检测出口网卡，请在「编辑入口」中设置出口网卡后重试")
+				}
+			}
 			next.Peers = append(next.Peers, entry)
 		} else {
 			entry.Disabled = next.Peers[index].Disabled

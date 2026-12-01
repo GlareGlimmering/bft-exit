@@ -151,6 +151,20 @@ func start(dir, address string, args []string) error {
 	return srv.Serve(listener)
 }
 
+func defaultIPv4Uplink() string {
+	routes, err := run("ip", "", "-4", "route", "show", "default")
+	if err != nil {
+		return ""
+	}
+	fields := strings.Fields(routes)
+	for i := 0; i+1 < len(fields); i++ {
+		if fields[i] == "dev" && fields[i+1] != "lo" && fields[i+1] != interfaceName && validInterface.MatchString(fields[i+1]) {
+			return fields[i+1]
+		}
+	}
+	return ""
+}
+
 func wireGuardEnabled(c configuration) bool {
 	return c.Enabled || (c.WAN != "" && len(c.Peers) > 0)
 }
@@ -409,14 +423,7 @@ func (p *panel) page(session, tab, message string) model {
 	if tab == "wireguard" {
 		data.Health = readHealth(p.config)
 		if data.Config.WAN == "" {
-			routes, _ := run("ip", "", "-4", "route", "show", "default")
-			fields := strings.Fields(routes)
-			for i := 0; i+1 < len(fields); i++ {
-				if fields[i] == "dev" {
-					data.Config.WAN = fields[i+1]
-					break
-				}
-			}
+			data.Config.WAN = defaultIPv4Uplink()
 		}
 		return data
 	}
