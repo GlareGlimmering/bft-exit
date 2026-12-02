@@ -9,11 +9,12 @@
   <script src="/form.js?v={{assetRevision}}" defer></script>
 </head>
 <body>
+<span class="sr-only" data-copy-feedback role="status"></span>
   <header><div class="shell masthead">
     <a href="/" class="brand"><img src="/logo.svg?v={{assetRevision}}" alt="" width="40" height="40"> BFT <span>Exit</span></a>
     {{if .Auth}}
     <div class="entry-controls">
-    {{if .PublicIPv4}}<button type="button" class="quiet copy-ip" data-copy-ip="{{.PublicIPv4}}" title="复制完整公网 IPv4"><span>本机 IP：{{.MaskedIPv4}}</span><span class="copy-confirm" aria-hidden="true">✓</span></button><span class="sr-only" data-ip-feedback role="status"></span>{{end}}
+    {{if .PublicIPv4}}<button type="button" class="quiet copy-value" data-copy-value="{{.PublicIPv4}}" title="复制完整公网 IPv4"><span>本机 IP：{{.MaskedIPv4}}</span><span class="copy-confirm" aria-hidden="true">✓</span></button>{{end}}
     <form method="post" action="/">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
       <button class="quiet" name="action" value="logout">退出</button>
@@ -135,7 +136,11 @@
       <section class="card">
         <label class="wide">落地公钥<input readonly value="{{.Public}}" spellcheck="false" id="wg-public-key"></label>
         <p class="entry-note">{{or .Config.Listen "0.0.0.0"}}:{{.Config.Port}} · {{.Config.Address}} · {{.Config.WAN}}</p>
-        <button type="button" data-open-dialog="wg-editor">编辑入口</button>
+        <div class="actions">
+          <button type="button" data-open-dialog="wg-editor">编辑入口</button>
+          <button type="button" class="quiet copy-value" data-copy-value="{{.Public}}"><span>复制公钥</span><span class="copy-confirm" aria-hidden="true">✓</span></button>
+          <button type="button" class="quiet copy-value" data-copy-value="{{.Config.Port}}"><span>复制 UDP 端口</span><span class="copy-confirm" aria-hidden="true">✓</span></button>
+        </div>
         <dialog class="entry-editor" id="wg-editor" aria-labelledby="wg-editor-title">
           <h3 id="wg-editor-title">编辑 WireGuard 入口</h3>
         {{if .Config.Enabled}}<p class="entry-note">保存时会短暂重建 WireGuard 入口。</p>{{end}}
@@ -151,17 +156,15 @@
         <form method="post" action="/" class="actions">
           {{template "fields" .}}
           <button class="quiet" name="action" value="wg-rotate" data-confirm="立即更换落地公钥？路由器必须同步换用新公钥。">随机生成落地公钥</button>
-          <button type="button" class="quiet" data-copy-key>复制公钥</button>
-          <span data-copy-status role="status" hidden></span>
         </form>
       </section>
       <section class="card">
         <h3>Peer</h3>
-        <p class="entry-note">Peer 共用监听地址和 UDP 端口。在线表示落地监听已加载该 Peer，握手时间单独显示。</p>
+        <p class="entry-note">Peer 共用监听地址和 UDP 端口。在线表示落地监听已加载该 Peer，近期有握手时隐藏时间。</p>
         {{range $i, $peer := .Config.Peers}}
         {{$t := index $.Health.Traffic .Key}}
         <div class="peer-row">
-          <div><strong>{{.Name}}</strong> · {{.Address}}{{if .Sources}} · {{.Sources}}{{end}} · {{if .Enabled}}{{if and $.Health.Up $t.Handshake}}{{template "inbound-status" "在线"}} · {{$t.Handshake}}{{else}}{{template "inbound-status" "未运行"}}{{end}}{{else}}{{template "inbound-status" "已关闭"}}{{end}}</div>
+          <div><strong>{{.Name}}</strong>{{if .Sources}} · {{.Sources}}{{end}} · {{if .Enabled}}{{if and $.Health.Up $t.Handshake}}{{template "inbound-status" "在线"}}{{if $t.LastConnection}} · 最近握手 {{$t.LastConnection}}{{end}}{{else}}{{template "inbound-status" "未运行"}}{{end}}{{else}}{{template "inbound-status" "已关闭"}}{{end}}</div>
           <form method="post" action="/" class="entry-controls">
             {{template "fields" $}}
             <input type="hidden" name="old-key" value="{{.Key}}">

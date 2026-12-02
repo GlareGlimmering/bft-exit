@@ -30,43 +30,27 @@ document.addEventListener('change', event => {
   if (event.target.matches('[data-tls-source]')) updateCertFields(event.target);
 });
 
-document.querySelector('[data-copy-key]')?.addEventListener('click', async () => {
-  const key = document.getElementById('wg-public-key');
-  const status = document.querySelector('[data-copy-status]');
-  try {
-    if (navigator.clipboard) {
-      await navigator.clipboard.writeText(key.value);
-    } else {
-      key.focus();
-      key.select();
-      if (!document.execCommand('copy')) throw new Error();
-    }
-    status.textContent = '已复制';
-  } catch (_) {
-    key.focus();
-    key.select();
-    status.textContent = '公钥已选中，请手动复制。';
-  }
-  status.hidden = false;
-});
-
-const ipCopy = document.querySelector('[data-copy-ip]');
+const copyFeedback = document.querySelector('[data-copy-feedback]');
 let copyTimeout;
-ipCopy?.addEventListener('click', async () => {
-  try {
-    await navigator.clipboard.writeText(ipCopy.dataset.copyIp);
-    const feedback = document.querySelector('[data-ip-feedback]');
-    clearTimeout(copyTimeout);
-    ipCopy.setAttribute('data-copied', '');
-    feedback.textContent = '已复制公网 IPv4';
-    copyTimeout = setTimeout(() => {
-      ipCopy.removeAttribute('data-copied');
-      feedback.textContent = '';
-    }, 1600);
-  } catch (_) {
-    window.prompt('请复制公网 IPv4', ipCopy.dataset.copyIp);
-  }
-});
+let previousCopy;
+for (const button of document.querySelectorAll('[data-copy-value]')) {
+  button.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(button.dataset.copyValue);
+      clearTimeout(copyTimeout);
+      previousCopy?.removeAttribute('data-copied');
+      previousCopy = button;
+      button.setAttribute('data-copied', '');
+      copyFeedback.textContent = '已复制';
+      copyTimeout = setTimeout(() => {
+        button.removeAttribute('data-copied');
+        copyFeedback.textContent = '';
+      }, 1600);
+    } catch (_) {
+      window.prompt('请复制', button.dataset.copyValue);
+    }
+  });
+}
 
 for (const zone of document.querySelectorAll('.file-drop')) {
   const input = zone.querySelector('input');

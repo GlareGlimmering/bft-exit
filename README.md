@@ -4,6 +4,8 @@
 
 BFT Exit is the Linux endpoint manager for Better Fingerprint Transmission. It configures the final node of a controlled network experiment. Compare captures from controlled observation points against a direct baseline to evaluate how network characteristics change along a route.
 
+BFT Local selects the devices under test. The BFT relay carries their traffic to the selected endpoint. BFT Exit manages the receiving listeners and the final egress for the experiment.
+
 ## Features
 
 - Manage multiple VLESS over TLS listeners independently. Each listener can be viewed, edited, enabled, disabled, or removed. New listeners get a generated UUID and can use a shared certificate or a dedicated certificate.
@@ -13,16 +15,16 @@ BFT Exit is the Linux endpoint manager for Better Fingerprint Transmission. It c
 
 ## Installation
 
-On a dedicated Ubuntu 24.04 test host, run the installer from the development checkout. It installs Go 1.24 and the host tools, builds for the host architecture, and initializes and starts the panel. Ordinary listeners require an existing Xray executable on the system PATH.
+On a dedicated Ubuntu 24.04 test host, run the installer from the v1.0.0 release checkout. It installs Go 1.24 and the host tools, builds for the host architecture, and initializes and starts the panel. Ordinary listeners require an existing Xray executable on the system PATH.
 
 ```sh
 sudo apt-get update &&
 sudo apt-get install -y git &&
-git clone -b codex/exit-panel https://github.com/GlareGlimmering/bft-exit.git &&
+git clone -b v1.0.0 https://github.com/GlareGlimmering/bft-exit.git &&
 sudo sh bft-exit/install.sh
 ```
 
-If you already cloned the development branch, update that checkout and run its `install.sh`.
+If you already have a checkout, fetch and switch to the v1.0.0 tag before running `install.sh`.
 
 Read the management key on the test host with `sudo cat /var/lib/bft-exit/admin.key`. On your workstation, run `ssh -N -L 127.0.0.1:8000:127.0.0.1:8000 <ssh-host>`, then open `http://127.0.0.1:8000` and sign in. You can also publish the loopback service through a Cloudflare Tunnel protected by Cloudflare Access. Preserve the original HTTP Host header.
 

@@ -249,10 +249,11 @@ func updatePeer(next configuration, p peer) error {
 }
 
 type traffic struct {
-	Handshake string
-	Received  string
-	Sent      string
-	Route     string
+	Handshake      string
+	LastConnection string
+	Received       string
+	Sent           string
+	Route          string
 }
 
 type health struct {
@@ -299,7 +300,14 @@ func readHealth(c configuration) health {
 		}
 		h.Traffic[fields[0]] = traffic{Handshake: "尚未握手", Received: "0 B", Sent: "0 B"}
 		if seconds, err := strconv.ParseInt(fields[1], 10, 64); err == nil && seconds > 0 {
-			h.Traffic[fields[0]] = traffic{Handshake: time.Unix(seconds, 0).UTC().Format("2006-01-02 15:04:05 UTC"), Received: "0 B", Sent: "0 B"}
+			last := time.Unix(seconds, 0)
+			entry := h.Traffic[fields[0]]
+			entry.Handshake = last.UTC().Format("2006-01-02 15:04:05 UTC")
+			// An active WireGuard session normally rekeys within this window.
+			if time.Since(last) >= 3*time.Minute {
+				entry.LastConnection = entry.Handshake
+			}
+			h.Traffic[fields[0]] = entry
 		}
 	}
 	for _, line := range strings.Split(transfers, "\n") {
