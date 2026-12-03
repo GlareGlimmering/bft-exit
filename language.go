@@ -6,6 +6,13 @@ import (
 )
 
 var englishText = strings.NewReplacer(
+	"每行填写 username:key。留空保留全部；填写则替换全部。", "Enter username:key on each line. Leave blank to keep all current credentials. Entering values replaces the entire list.",
+	"多个地址以空格分隔。", "Separate addresses with spaces.",
+	"中转身份和密钥", "Relay identities and keys",
+	"证书 DNS 名称", "Certificate DNS name",
+	"新增 HY2", "Add HY2",
+	"编辑 HY2", "Edit HY2",
+
 	"Peer 共用监听地址和 UDP 端口。在线表示落地监听已加载该 Peer，近期有握手时隐藏时间。", "Peers share the listen address and UDP port. Online means the peer is loaded. Recent handshakes are hidden.",
 	"每个地址填写 /32，多项以空格分隔，例如192.168.50.10/32。", "Enter /32 addresses separated by spaces, for example 192.168.50.10/32.",
 	"由 nftables 按目的 IPv4 限制 WireGuard 入口。", "nftables restricts the listener by destination IPv4.",
@@ -98,6 +105,7 @@ var englishText = strings.NewReplacer(
 	"开启", "Enable",
 	"删除", "Delete",
 	"入口", "Listener",
+	"UDP 端口", "UDP port",
 )
 
 var englishPage = func() *template.Template {

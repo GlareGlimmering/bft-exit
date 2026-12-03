@@ -20,6 +20,7 @@ const interfaceName = "bft-exit"
 var validInterface = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,14}$`)
 
 type configuration struct {
+	HY2       *hy2Config    `json:"hy2Inbound,omitempty"`
 	Enabled   bool          `json:"enabled"`
 	Port      int           `json:"port"`
 	Relay     string        `json:"relay"`

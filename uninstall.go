@@ -43,7 +43,7 @@ func uninstall(dir string, args []string, input io.Reader, output io.Writer) err
 		fmt.Fprintln(output, "Uninstall cancelled.")
 		return answer.Err()
 	}
-	for _, unit := range []string{panelUnit, vlessUnit} {
+	for _, unit := range []string{panelUnit, vlessUnit, hy2Unit} {
 		if _, err := os.Lstat(unitDirectory + unit); errors.Is(err, os.ErrNotExist) {
 			continue
 		} else if err != nil {
@@ -63,13 +63,18 @@ func uninstall(dir string, args []string, input io.Reader, output io.Writer) err
 	if err := clearManagedHostRules(); err != nil {
 		return err
 	}
-	for _, unit := range []string{panelUnit, vlessUnit} {
+	for _, unit := range []string{panelUnit, vlessUnit, hy2Unit} {
 		if err := removeInstalledFile(unitDirectory + unit); err != nil {
 			return err
 		}
 	}
 	if _, err := run("systemctl", "", "daemon-reload"); err != nil {
 		return err
+	}
+	for _, name := range []string{"hy2.json", "hy2.crt", "hy2.key"} {
+		if err := removeInstalledFile(defaultStateDir + "/" + name); err != nil {
+			return err
+		}
 	}
 	if purge {
 		if err := os.RemoveAll(defaultStateDir); err != nil {
@@ -86,6 +91,9 @@ func uninstall(dir string, args []string, input io.Reader, output io.Writer) err
 		}
 	}
 	if err := removeInstalledFile(panelBinary); err != nil {
+		return err
+	}
+	if err := removeInstalledFile(hy2Core); err != nil {
 		return err
 	}
 	fmt.Fprintln(output, "BFT Exit uninstalled.")

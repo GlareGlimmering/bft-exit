@@ -27,6 +27,18 @@ func hostRules(c configuration) string {
 		fmt.Fprintf(&b, "add rule inet filter %s iifname != %q%s tcp dport %d drop\n",
 			hostInput, "lo", destination, entry.Port)
 	}
+	if hy2Enabled(c) {
+		destination := ""
+		if c.HY2.Listen != "0.0.0.0" {
+			destination = " ip daddr " + c.HY2.Listen
+		}
+		for _, source := range c.HY2.Sources {
+			fmt.Fprintf(&b, "add rule inet filter %s ip saddr %s%s udp dport %d accept\n",
+				hostInput, source, destination, c.HY2.Port)
+		}
+		fmt.Fprintf(&b, "add rule inet filter %s meta nfproto ipv4%s udp dport %d drop\n",
+			hostInput, destination, c.HY2.Port)
+	}
 	if c.Enabled {
 		destination := ""
 		if c.Listen != "" && c.Listen != "0.0.0.0" {
@@ -49,6 +61,16 @@ func hostRules(c configuration) string {
 }
 
 func syncHostFirewall(c configuration) error {
+	if hy2Enabled(c) {
+		if err := c.HY2.validate(c.Port); err != nil {
+			return err
+		}
+		input, err := run("nft", "", "list", "chain", "inet", "filter", "input")
+		if err != nil || !strings.Contains(input, "jump "+hostInput+"\n") ||
+			!strings.Contains(input, "hook input ") {
+			return fmt.Errorf("HY2 requires the BFT Exit jump in the host input chain")
+		}
+	}
 	rules := hostRules(c)
 	table, err := run("nft", "", "list", "table", "inet", "filter")
 	if err != nil {
@@ -57,6 +79,7 @@ func syncHostFirewall(c configuration) error {
 		}
 		return fmt.Errorf("宿主防火墙未接入 BFT Exit，请按安装文档配置")
 	}
+
 	mark := fmt.Sprintf("bft-exit rules %x", sha256.Sum256([]byte(rules)))
 	for _, chain := range []string{hostInput, hostForward} {
 		if !strings.Contains(table, "jump "+chain+"\n") {
@@ -99,6 +122,21 @@ func (p *panel) reconcileFirewallLocked() {
 	}
 	if err := syncHostFirewall(p.config); err != nil {
 		issues = append(issues, err.Error())
+		if hy2Enabled(p.config) {
+			p.hy2FirewallBlocked = true
+			if _, stopErr := run("systemctl", "", "stop", hy2Unit); stopErr != nil {
+				issues = append(issues, "Could not stop HY2 after the firewall check failed")
+			}
+		}
+	} else if p.hy2FirewallBlocked {
+		p.hy2FirewallBlocked = false
+		if hy2Enabled(p.config) {
+			if err := applyHY2(p.stateDir, p.config); err != nil {
+				p.hy2Err = err.Error()
+			} else {
+				p.hy2Err = ""
+			}
+		}
 	}
 	p.firewallErr = strings.Join(issues, "。")
 }

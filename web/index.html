@@ -35,6 +35,7 @@
       <div class="entry-controls">
         <button type="button" class="quiet" data-open-dialog="shared-tls">证书管理</button>
         <button type="button" data-open-dialog="ordinary-">新增入站</button>
+        <button type="button" data-open-dialog="hy2-editor">{{if .Config.HY2}}编辑 HY2{{else}}新增 HY2{{end}}</button>
       </div>
       {{end}}
     </div>
@@ -43,6 +44,39 @@
     {{if .Health.Error}}<p class="alert" role="status">{{.Health.Error}}</p>{{end}}
     {{if .Notice}}<p class="notice" role="status">{{.Notice}}</p>{{end}}
     {{if eq .Tab "ordinary"}}
+    <section class="region" id="hy2">
+      {{if .HY2Error}}<p class="alert" role="status">{{.HY2Error}}</p>{{end}}
+      {{with .Config.HY2}}
+      <section class="card">
+        <h2>HY2 / QUIC</h2>
+        <p>{{.Listen}}:{{.Port}}/UDP · {{.ServerName}} · {{if .Enabled}}{{if $.HY2Up}}{{template "inbound-status" "在线"}}{{else}}{{template "inbound-status" "未运行"}}{{end}}{{else}}{{template "inbound-status" "已关闭"}}{{end}}</p>
+        <p>{{range $name, $_ := .Users}}<code>{{$name}}</code> {{end}}</p>
+        <form method="post" action="/" class="entry-controls">
+          {{template "fields" $}}
+          <button name="action" value="hy2-{{if .Enabled}}stop{{else}}start{{end}}" class="quiet">{{if .Enabled}}关闭{{else}}开启{{end}}</button>
+          <button name="action" value="hy2-delete" class="danger" data-confirm="Delete this HY2 listener?">删除</button>
+        </form>
+      </section>
+      {{end}}
+      <dialog class="entry-editor" id="hy2-editor" aria-labelledby="hy2-title">
+        <h2 id="hy2-title">HY2 / QUIC</h2>
+        <form data-dialog-form method="post" action="/" enctype="multipart/form-data">
+          {{template "fields" .}}
+          {{$v := .Config.HY2}}
+          <div class="fields">
+            <label>监听 IPv4<input name="hy2-listen" required value="{{if $v}}{{$v.Listen}}{{else}}0.0.0.0{{end}}"></label>
+            <label>UDP 端口<input name="hy2-port" type="number" min="1024" max="65535" required value="{{if $v}}{{$v.Port}}{{end}}"></label>
+            <label class="wide">证书 DNS 名称<input name="hy2-name" required maxlength="253" value="{{if $v}}{{$v.ServerName}}{{end}}"></label>
+            <label class="wide">中转来源 IPv4<input name="hy2-sources" required maxlength="1024" value="{{if $v}}{{range $i, $source := $v.Sources}}{{if $i}} {{end}}{{$source}}{{end}}{{end}}"><small>多个地址以空格分隔。</small></label>
+            <label class="wide">中转身份和密钥<textarea name="hy2-identities" rows="4" autocomplete="off" spellcheck="false" maxlength="11520" {{if not $v}}required{{end}}></textarea><small>每行填写 username:key。留空保留全部；填写则替换全部。</small></label>
+            <label>TLS 证书<input name="vless-cert" type="file" accept=".crt,.pem" {{if not $v}}required{{end}}></label>
+            <label>TLS 私钥<input name="vless-key" type="file" accept=".key,.pem" {{if not $v}}required{{end}}></label>
+          </div>
+          <p class="alert" hidden role="alert"></p>
+          <div class="actions"><button type="button" class="quiet" data-close-dialog>取消</button><button name="action" value="hy2-save">保存</button></div>
+        </form>
+      </dialog>
+    </section>
     <section class="region" id="vless">
       {{if not .Xray}}<p class="alert" role="status">未找到预装的 Xray。</p>{{end}}
       {{if .VLESSError}}<p class="alert" role="status">{{.VLESSError}}</p>{{end}}

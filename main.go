@@ -44,21 +44,23 @@ var pageTemplate = template.Must(template.New("index.html").
 	ParseFS(assets, "web/index.html"))
 
 type panel struct {
-	mu             sync.Mutex
-	config         configuration
-	net            network
-	stateDir       string
-	publicIPv4     string
-	admin          []byte
-	session        []byte
-	public         string
-	lastErr        string
-	firewallErr    string
-	vlessErr       string
-	loginAt        time.Time
-	revision       uint64
-	original       network
-	originalPublic string
+	mu                 sync.Mutex
+	config             configuration
+	net                network
+	stateDir           string
+	publicIPv4         string
+	admin              []byte
+	session            []byte
+	public             string
+	lastErr            string
+	firewallErr        string
+	vlessErr           string
+	hy2Err             string
+	hy2FirewallBlocked bool
+	loginAt            time.Time
+	revision           uint64
+	original           network
+	originalPublic     string
 }
 
 type model struct {
@@ -72,6 +74,8 @@ type model struct {
 	Config         configuration
 	Health         health
 	FirewallStatus string
+	HY2Up          bool
+	HY2Error       string
 	VLESSUp        bool
 	Xray           bool
 	VLESSError     string
@@ -140,6 +144,12 @@ func start(dir, address string, args []string) error {
 	if err := applyVLESS(dir, p.config.VLESS, p.config.SharedTLS); err != nil {
 		p.vlessErr = err.Error()
 		log.Printf("startup VLESS: %s", p.vlessErr)
+	}
+	if hy2Enabled(p.config) && !p.hy2FirewallBlocked {
+		if err := applyHY2(dir, p.config); err != nil {
+			p.hy2Err = err.Error()
+			log.Printf("startup HY2: %s", p.hy2Err)
+		}
 	}
 	done := make(chan struct{})
 	defer close(done)
@@ -389,6 +399,8 @@ func (p *panel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var err error
 	status := "saved"
 	switch action {
+	case "hy2-save", "hy2-start", "hy2-stop", "hy2-delete":
+		err = p.changeHY2(r, action)
 	case "tls-save":
 		err = p.saveSharedTLS(r)
 	case "vless-save":
@@ -444,6 +456,8 @@ func (p *panel) page(session, tab, message string) model {
 		port++
 	}
 	data.InboundForms = append(slices.Clone(data.Config.VLESS), vlessConfig{Port: port})
+	data.HY2Error = p.hy2Err
+	data.HY2Up = hy2Enabled(p.config) && !p.hy2FirewallBlocked && hy2Listening(p.config.HY2)
 	data.VLESSUp, data.Xray, data.VLESSError = vlessUp, xrayErr == nil, p.vlessErr
 	data.CandidateUUID, data.UUIDProof = candidate, p.uuidProof(candidate)
 	return data
