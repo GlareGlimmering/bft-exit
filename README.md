@@ -15,24 +15,24 @@ BFT Local selects the devices under test. The BFT relay carries their traffic to
 
 ## Installation
 
-On a dedicated Ubuntu 24.04 test host, run the installer from the v1.0.0 release checkout. It installs Go 1.24 and the host tools, builds for the host architecture, and initializes and starts the panel. Ordinary listeners require an existing Xray executable on the system PATH.
+On a dedicated Ubuntu 24.04 test host, run the installer from the v1.0.1-rc.1 checkout. It installs Go 1.24 and the host tools, builds for the host architecture, and initializes and starts the panel. Ordinary listeners require an existing Xray executable on the system PATH.
 
 ```sh
 sudo apt-get update &&
 sudo apt-get install -y git &&
-git clone -b v1.0.0 https://github.com/GlareGlimmering/bft-exit.git &&
+git clone -b v1.0.1-rc.1 https://github.com/GlareGlimmering/bft-exit.git &&
 sudo sh bft-exit/install.sh
 ```
 
-If you already have a checkout, fetch and switch to the v1.0.0 tag before running `install.sh`.
+If you already have a checkout, fetch and switch to the v1.0.1-rc.1 tag before running `install.sh`.
 
 Read the management key on the test host with `sudo cat /var/lib/bft-exit/admin.key`. On your workstation, run `ssh -N -L 127.0.0.1:8000:127.0.0.1:8000 <ssh-host>`, then open `http://127.0.0.1:8000` and sign in. You can also publish the loopback service through a Cloudflare Tunnel protected by Cloudflare Access. Preserve the original HTTP Host header.
 
-Complete [host firewall integration](#host-firewall-integration) before enabling listeners. Configure any provider firewall separately for the protocols and ports in use.
+On a new host, the installer can create the host firewall integration described below. Configure any provider firewall separately for the protocols and ports in use.
 
 ## Setup
 
-The menu names below are English translations of the current interface.
+The panel defaults to English. Use the link in the header to switch to Simplified Chinese.
 
 **Ordinary inbound.** Upload a shared PEM certificate chain and private key in **Certificate Management**, or upload a dedicated pair when adding a listener. Enter a name, listening IPv4 address, TCP port, and relay source IPv4 address. Select the certificate and save. Configure the relay with the matching endpoint, UUID, and TLS server name, and trust the issuing CA. Use VLESS TCP (RAW) with TLS and leave Flow empty.
 
@@ -42,7 +42,9 @@ To show the exit's public IPv4 in the header, set `BFT_EXIT_PUBLIC_IPV4` in `/et
 
 ## Host firewall integration
 
-The current installation requires a one-time nftables setup. In the existing `table inet filter`, add two regular chains:
+**A fresh installation can replace the entire host firewall policy.** On a dedicated host, the installer checks the SSH port, prompts for confirmation in red, saves a backup, validates the new rules and enables nftables at boot. When SSH port detection is unavailable, enter the port or pass `sudo BFT_EXIT_SSH_PORT=2222 sh bft-exit/install.sh` using the actual port. Disable any conflicting firewall service and retire active legacy iptables rules before running the installer. Existing installations with the integration chains keep their current policy.
+
+For manual integration on an existing installation, add these regular chains to `table inet filter`:
 
 ```nft
 chain bft_exit_input {
@@ -65,10 +67,8 @@ The command leaves nftables and shared dependencies installed. It empties the tw
 
 ## Roadmap
 
-- Use English as the primary interface language and offer Simplified Chinese as a secondary language.
 - Consider HY2 over QUIC/UDP for the relay-to-exit leg of ordinary routes once the current routes pass end-to-end acceptance. Use a private CA and a separate random credential per relay.
 - Discuss optional dedicated WireGuard UDP ports per peer, including interfaces, relay targets, return routes, and NAT.
-- For future fresh installs, standardize on nftables. The README and installer should prominently warn that the existing firewall policy will be replaced, with a red warning in the installer. Detect the active SSH port when possible and require manual input if unclear. Stop installation if the port cannot be confirmed. Validate the new rules before applying them, preserve SSH access, and leave nftables running and enabled at boot.
 
 ## Intended use
 

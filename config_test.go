@@ -86,7 +86,7 @@ func TestManagementSession(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "https://exit.example.com/", nil)
 	w := httptest.NewRecorder()
 	p.ServeHTTP(w, req)
-	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "管理登录") || strings.Contains(w.Body.String(), p.public) {
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Administrator sign-in") || strings.Contains(w.Body.String(), p.public) {
 		t.Fatal("public page must show only sign-in")
 	}
 	if w.Header().Get("Referrer-Policy") != "same-origin" {

@@ -1,5 +1,7 @@
 'use strict';
 
+const tr = (en, zh) => document.documentElement.lang === 'zh-CN' ? zh : en;
+
 document.addEventListener('click', event => {
   const open = event.target.closest('[data-open-dialog]');
   if (open) document.getElementById(open.dataset.openDialog)?.showModal();
@@ -11,7 +13,7 @@ document.addEventListener('click', event => {
     const uuid = rotate.form.querySelector('[data-current-uuid]');
     requested.value = requested.value === '1' ? '0' : '1';
     uuid.value = requested.value === '1' ? rotate.form.elements['candidate-uuid'].value : uuid.defaultValue;
-    rotate.textContent = requested.value === '1' ? '取消轮换' : '随机轮换';
+    rotate.textContent = requested.value === '1' ? tr("Cancel rotation", "取消轮换") : tr("Rotate UUID", "随机轮换");
   }
 });
 
@@ -41,13 +43,13 @@ for (const button of document.querySelectorAll('[data-copy-value]')) {
       previousCopy?.removeAttribute('data-copied');
       previousCopy = button;
       button.setAttribute('data-copied', '');
-      copyFeedback.textContent = '已复制';
+      copyFeedback.textContent = tr("Copied", "已复制");
       copyTimeout = setTimeout(() => {
         button.removeAttribute('data-copied');
         copyFeedback.textContent = '';
       }, 1600);
     } catch (_) {
-      window.prompt('请复制', button.dataset.copyValue);
+      window.prompt(tr("Copy this value", "请复制"), button.dataset.copyValue);
     }
   });
 }
@@ -56,7 +58,7 @@ for (const zone of document.querySelectorAll('.file-drop')) {
   const input = zone.querySelector('input');
   const name = zone.querySelector('[data-file-name]');
   input.addEventListener('change', () => {
-    name.textContent = input.files[0]?.name || '或拖入一个文件';
+    name.textContent = input.files[0]?.name || tr("or drop one file", "或拖入一个文件");
   });
   zone.addEventListener('dragover', event => {
     if (!event.dataTransfer.types.includes('Files')) return;
@@ -71,7 +73,7 @@ for (const zone of document.querySelectorAll('.file-drop')) {
     zone.removeAttribute('data-dragging');
     if (input.disabled) return;
     if (event.dataTransfer.files.length !== 1) {
-      name.textContent = '每个区域请选择一个文件';
+      name.textContent = tr("Choose one file per field", "每个区域请选择一个文件");
       return;
     }
     input.files = event.dataTransfer.files;
@@ -111,10 +113,10 @@ document.addEventListener('submit', async event => {
     const page = new DOMParser().parseFromString(await result.text(), 'text/html');
     error.textContent = page.querySelector('main > [role=alert]')?.textContent ||
       (result.status === 401 || result.status === 403
-        ? '请求校验失败，请刷新页面后重试（HTTP ' + result.status + '）。'
-        : '保存失败（HTTP ' + result.status + '）。');
+        ? tr("Refresh and try again (HTTP ", "请求校验失败，请刷新页面后重试（HTTP ") + result.status + '）。'
+        : tr("Could not save (HTTP ", "保存失败（HTTP ") + result.status + '）。');
   } catch (_) {
-    error.textContent = '无法连接面板，请重试。';
+    error.textContent = tr("Could not reach the panel. Try again.", "无法连接面板，请重试。");
   } finally {
     button.disabled = false;
     if (error.textContent) error.hidden = false;

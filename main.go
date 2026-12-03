@@ -62,6 +62,7 @@ type panel struct {
 }
 
 type model struct {
+	Language       string
 	Auth           bool
 	CSRF           string
 	Error          string
@@ -253,13 +254,13 @@ func (p *panel) serveLogin(w http.ResponseWriter, r *http.Request) {
 	p.mu.Lock()
 	if time.Since(p.loginAt) < time.Second {
 		p.mu.Unlock()
-		p.render(w, http.StatusTooManyRequests, model{Error: "请稍候一秒再试"})
+		p.render(w, r, http.StatusTooManyRequests, model{Error: "请稍候一秒再试"})
 		return
 	}
 	p.loginAt = time.Now()
 	p.mu.Unlock()
 	if !hmac.Equal(p.admin, []byte(strings.TrimSpace(r.PostForm.Get("key")))) {
-		p.render(w, http.StatusUnauthorized, model{Error: "管理密钥无效"})
+		p.render(w, r, http.StatusUnauthorized, model{Error: "管理密钥无效"})
 		return
 	}
 	nonce := make([]byte, 16)
@@ -334,7 +335,7 @@ func (p *panel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	session := p.authenticated(r)
 	if r.Method == http.MethodGet {
 		if session == "" {
-			p.render(w, http.StatusOK, model{})
+			p.render(w, r, http.StatusOK, model{})
 			return
 		}
 		p.mu.Lock()
@@ -358,7 +359,7 @@ func (p *panel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case "wg-peer-stop":
 			data.Notice = "Peer 已关闭"
 		}
-		p.render(w, http.StatusOK, data)
+		p.render(w, r, http.StatusOK, data)
 		return
 	}
 	if r.Method != http.MethodPost || session == "" || !sameOrigin(r) ||
@@ -379,7 +380,7 @@ func (p *panel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		tab = "wireguard"
 	}
 	renderError := func(code int, message string) {
-		p.render(w, code, p.page(session, tab, message))
+		p.render(w, r, code, p.page(session, tab, message))
 	}
 	if r.PostForm.Get("revision") != strconv.FormatUint(p.revision, 10) {
 		renderError(http.StatusConflict, "配置已更新，请刷新后再提交。")
@@ -448,9 +449,23 @@ func (p *panel) page(session, tab, message string) model {
 	return data
 }
 
-func (p *panel) render(w http.ResponseWriter, status int, data model) {
+func (p *panel) render(w http.ResponseWriter, r *http.Request, status int, data model) {
 	var output bytes.Buffer
-	if err := pageTemplate.Execute(&output, data); err != nil {
+	renderer := englishPage
+	data.Language = "en"
+	if cookie, err := r.Cookie("bft_exit_language"); err == nil && cookie.Value == "zh-CN" {
+		data.Language = "zh-CN"
+	}
+	if selected := r.URL.Query().Get("lang"); r.Method == http.MethodGet && (selected == "en" || selected == "zh-CN") {
+		data.Language = selected
+		http.SetCookie(w, &http.Cookie{Name: "bft_exit_language", Value: selected, Path: "/", SameSite: http.SameSiteLaxMode, MaxAge: 31536000})
+	}
+	if data.Language == "zh-CN" {
+		renderer = pageTemplate
+	} else {
+		data.Notice = englishText.Replace(data.Notice)
+	}
+	if err := renderer.Execute(&output, data); err != nil {
 		log.Printf("render: %v", err)
 		http.Error(w, "Page unavailable", http.StatusInternalServerError)
 		return

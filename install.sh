@@ -22,10 +22,16 @@ if [ -e "$cli" ] || [ -L "$cli" ]; then
         *) echo "$cli is already in use." >&2; exit 1 ;;
     esac
 fi
+if [ ! -f /var/lib/bft-exit/config.json ] &&
+   ! { nft list chain inet filter bft_exit_input >/dev/null 2>&1 &&
+       nft list chain inet filter bft_exit_forward >/dev/null 2>&1; }; then
+    sh deploy/init-nftables.sh
+fi
 install -m 0755 "$binary" "$target"
 [ -L "$cli" ] || ln -s "$target" "$cli"
 install -m 0644 deploy/bft-exit.service deploy/bft-exit-vless.service /etc/systemd/system/
 "$cli" init
+
 systemctl daemon-reload
 systemctl enable bft-exit
 systemctl restart bft-exit

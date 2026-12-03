@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="{{.Language}}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -12,15 +12,16 @@
 <span class="sr-only" data-copy-feedback role="status"></span>
   <header><div class="shell masthead">
     <a href="/" class="brand"><img src="/logo.svg?v={{assetRevision}}" alt="" width="40" height="40"> BFT <span>Exit</span></a>
-    {{if .Auth}}
     <div class="entry-controls">
+    {{if eq .Language "en"}}<a href="?tab={{.Tab}}&amp;lang=zh-CN" lang="zh-CN">简体中文</a>{{else}}<a href="?tab={{.Tab}}&amp;lang=en" lang="en">English</a>{{end}}
+    {{if .Auth}}
     {{if .PublicIPv4}}<button type="button" class="quiet copy-value" data-copy-value="{{.PublicIPv4}}" title="复制完整公网 IPv4"><span>本机 IP：{{.MaskedIPv4}}</span><span class="copy-confirm" aria-hidden="true">✓</span></button>{{end}}
     <form method="post" action="/">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
       <button class="quiet" name="action" value="logout">退出</button>
     </form>
-    </div>
     {{end}}
+    </div>
   </div></header>
   {{if .Auth}}
   <nav class="shell top-nav" aria-label="入站类型">
@@ -182,6 +183,7 @@
             <div class="fields">
               <label>中转来源 IPv4<input name="relay" maxlength="15" required value="{{$.Config.RelayFor $peer}}" placeholder="203.0.113.10"></label>
               <label>设备名称<input name="name" maxlength="48" value="{{.Name}}"></label>
+              <label>分配的隧道 IPv4<input readonly value="{{.Address}}"></label>
               <label>设备公钥<input name="key" maxlength="44" required value="{{.Key}}" spellcheck="false"></label>
               <label>源 IPv4 CIDR<input name="sources" maxlength="640" value="{{.Sources}}"></label>
             </div>
