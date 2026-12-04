@@ -6,6 +6,8 @@ import (
 )
 
 var englishText = strings.NewReplacer(
+	"切换语言", "Change language",
+	"界面语言", "Interface language",
 	"每行填写 username:key。请在保存前复制到中转端。", "Enter username:key on each line. Copy it for the relay before saving.",
 	"默认追加，留空保留现有凭据。", "New entries are appended by default. Leave blank to keep the current credentials.",
 	"生成中转身份和密钥", "Generate relay credentials",

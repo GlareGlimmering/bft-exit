@@ -2,6 +2,18 @@
 
 const tr = (en, zh) => document.documentElement.lang === 'zh-CN' ? zh : en;
 
+const languageMenu = document.querySelector('[data-language-menu]');
+if (languageMenu) {
+  document.addEventListener('click', event => {
+    if (languageMenu.open && !languageMenu.contains(event.target)) languageMenu.open = false;
+  });
+  languageMenu.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || !languageMenu.open) return;
+    languageMenu.open = false;
+    languageMenu.querySelector('summary').focus();
+  });
+}
+
 document.addEventListener('click', event => {
   const open = event.target.closest('[data-open-dialog]');
   if (open) document.getElementById(open.dataset.openDialog)?.showModal();

@@ -13,7 +13,13 @@
   <header><div class="shell masthead">
     <a href="/" class="brand"><img src="/logo.svg?v={{assetRevision}}" alt="" width="40" height="40"> BFT <span>Exit</span></a>
     <div class="entry-controls">
-    {{if eq .Language "en"}}<a href="?tab={{.Tab}}&amp;lang=zh-CN" lang="zh-CN">简体中文</a>{{else}}<a href="?tab={{.Tab}}&amp;lang=en" lang="en">English</a>{{end}}
+    <details class="language-menu" data-language-menu>
+      <summary aria-label="切换语言" title="切换语言"><span aria-hidden="true">文</span></summary>
+      <nav class="language-options" aria-label="界面语言">
+        <a href="?tab={{.Tab}}&amp;lang=en" lang="en" {{if eq .Language "en"}}aria-current="true"{{end}}>English</a>
+        <a href="?tab={{.Tab}}&amp;lang=zh-CN" lang="zh-CN" {{if eq .Language "zh-CN"}}aria-current="true"{{end}}>简体中文</a>
+      </nav>
+    </details>
     {{if .Auth}}
     {{if .PublicIPv4}}<button type="button" class="quiet copy-value" data-copy-value="{{.PublicIPv4}}" title="复制完整公网 IPv4"><span>本机 IP：{{.MaskedIPv4}}</span><span class="copy-confirm" aria-hidden="true">✓</span></button>{{end}}
     <form method="post" action="/">
@@ -78,8 +84,7 @@
                 {{if $v}}<label class="entry-controls"><input type="checkbox" name="hy2-replace-identities" value="1">替换全部现有凭据</label>{{end}}
               </div>
             </div>
-            <label>TLS 证书<input name="vless-cert" type="file" accept=".crt,.pem" {{if not $v}}required{{end}}></label>
-            <label>TLS 私钥<input name="vless-key" type="file" accept=".key,.pem" {{if not $v}}required{{end}}></label>
+            {{template "tls-upload-fields" (or (and $v "optional") "required")}}
           </div>
           <p class="alert" hidden role="alert"></p>
           <div class="actions"><button type="button" class="quiet" data-close-dialog>取消</button><button name="action" value="hy2-save">保存</button></div>
@@ -98,8 +103,7 @@
         <form data-dialog-form method="post" action="/" enctype="multipart/form-data">
           {{template "fields" .}}
           <div class="fields">
-            <label class="file-drop"><span>TLS 证书</span><input name="vless-cert" type="file" accept=".crt,.pem" required><span class="file-drop-action" aria-hidden="true">选择文件</span><span class="file-drop-name" data-file-name>或拖入一个文件</span></label>
-            <label class="file-drop"><span>TLS 私钥</span><input name="vless-key" type="file" accept=".pem,.key" required><span class="file-drop-action" aria-hidden="true">选择文件</span><span class="file-drop-name" data-file-name>或拖入一个文件</span></label>
+            {{template "tls-upload-fields" "required"}}
           </div>
           <p class="alert" hidden role="alert"></p>
           <div class="actions"><button type="button" class="quiet" data-close-dialog>取消</button><button name="action" value="tls-save">保存</button></div>
@@ -158,8 +162,7 @@
               </select>
             </label>
             <div class="fields wide" data-tls-custom {{if or .UseShared (and (not .ID) $.Config.SharedTLS) (and .ID (not .Cert))}}hidden{{end}}>
-              <label class="file-drop"><span>TLS 证书</span><input name="vless-cert" type="file" accept=".crt,.pem" {{if not .Cert}}data-tls-required{{end}}><span class="file-drop-action" aria-hidden="true">选择文件</span><span class="file-drop-name" data-file-name>或拖入一个文件</span></label>
-              <label class="file-drop"><span>TLS 私钥</span><input name="vless-key" type="file" accept=".pem,.key" {{if not .Cert}}data-tls-required{{end}}><span class="file-drop-action" aria-hidden="true">选择文件</span><span class="file-drop-name" data-file-name>或拖入一个文件</span></label>
+              {{template "tls-upload-fields" "conditional"}}
               {{if .Cert}}<small class="wide">留空则保留已上传的自定义证书。</small>{{end}}
             </div>
           </div>
@@ -280,4 +283,19 @@
 {{end}}
 {{define "inbound-status"}}
 <span class="inbound-status{{if or (eq . "在线") (eq . "已开启")}} is-up{{else if eq . "未运行"}} is-pending{{end}}">{{.}}</span>
+{{end}}
+
+{{define "tls-upload-fields"}}
+<label class="file-drop">
+  <span>TLS 证书</span>
+  <input name="vless-cert" type="file" accept=".crt,.pem" {{if eq . "required"}}required{{else if eq . "conditional"}}data-tls-required{{end}}>
+  <span class="file-drop-action" aria-hidden="true">选择文件</span>
+  <span class="file-drop-name" data-file-name>或拖入一个文件</span>
+</label>
+<label class="file-drop">
+  <span>TLS 私钥</span>
+  <input name="vless-key" type="file" accept=".pem,.key" {{if eq . "required"}}required{{else if eq . "conditional"}}data-tls-required{{end}}>
+  <span class="file-drop-action" aria-hidden="true">选择文件</span>
+  <span class="file-drop-name" data-file-name>或拖入一个文件</span>
+</label>
 {{end}}

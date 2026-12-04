@@ -16,16 +16,16 @@ BFT Local selects the devices under test. The BFT relay carries their traffic to
 
 ## Installation
 
-On a dedicated Ubuntu 24.04 test host, run the installer from the v1.0.1-rc.3 checkout. It installs Go 1.24 and the host tools, builds for the host architecture, and initializes and starts the panel. VLESS listeners require Xray on the system PATH.
+On a dedicated Ubuntu 24.04 test host, run the installer from the v1.0.1-rc.4 checkout. It installs Go 1.24 and the host tools, builds for the host architecture, and initializes and starts the panel. VLESS listeners require Xray on the system PATH.
 
 ```sh
 sudo apt-get update &&
 sudo apt-get install -y git &&
-git clone -b v1.0.1-rc.3 https://github.com/GlareGlimmering/bft-exit.git &&
+git clone -b v1.0.1-rc.4 https://github.com/GlareGlimmering/bft-exit.git &&
 sudo sh bft-exit/install.sh
 ```
 
-If you already have a checkout, fetch and switch to the v1.0.1-rc.3 tag before running `install.sh`. Pass `--with-hy2` to install the SHA-256-verified Core v1.3.0 dependency on Linux AMD64 or ARM64. The ARM64 asset is built from the [same pinned Core source](https://github.com/GlareGlimmering/better-fingerprint-transmission/tree/c14928857925dc4ea3fa98de19cfa3bd2c5e7e94/kernel).
+If you already have a checkout, fetch and switch to the v1.0.1-rc.4 tag before running `install.sh`. Pass `--with-hy2` to install the SHA-256-verified Core v1.3.0 dependency on Linux AMD64 or ARM64. The ARM64 asset is built from the [same pinned Core source](https://github.com/GlareGlimmering/better-fingerprint-transmission/tree/c14928857925dc4ea3fa98de19cfa3bd2c5e7e94/kernel).
 
 Read the management key on the test host with `sudo cat /var/lib/bft-exit/admin.key`. On your workstation, run `ssh -N -L 127.0.0.1:8000:127.0.0.1:8000 <ssh-host>`, then open `http://127.0.0.1:8000` and sign in. You can also publish the loopback service through a Cloudflare Tunnel protected by Cloudflare Access. Preserve the original HTTP Host header.
 
@@ -33,7 +33,7 @@ On a new host, the installer can create the host firewall integration described 
 
 ## Setup
 
-The panel defaults to English. Use the link in the header to switch to Simplified Chinese.
+The panel defaults to English. Open the 文 menu in the header to switch to Simplified Chinese.
 
 **Ordinary inbound.** Upload a shared PEM certificate chain and private key in **Certificate Management**, or upload a dedicated pair when adding a listener. Enter a name, listening IPv4 address, TCP port, and relay source IPv4 address. Select the certificate and save. Configure the relay with the matching endpoint, UUID, and TLS server name, and trust the issuing CA. Use VLESS TCP (RAW) with TLS and leave Flow empty.
 
