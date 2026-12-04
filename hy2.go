@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/netip"
@@ -91,14 +92,11 @@ func (p *panel) changeHY2(r *http.Request, action string) error {
 		v.ServerName = strings.TrimSpace(f.Get("hy2-name"))
 		v.Sources = strings.Fields(f.Get("hy2-sources"))
 		if identities := strings.TrimSpace(f.Get("hy2-identities")); identities != "" {
-			v.Users = make(map[string]string)
-			for _, line := range strings.Split(identities, "\n") {
-				name, key, found := strings.Cut(strings.TrimSpace(line), ":")
-				if !found || v.Users[name] != "" || !hy2User.MatchString(name) || !hy2Key.MatchString(key) {
-					return errors.New("Enter one unique relay identity and key per line as username:key.")
-				}
-				v.Users[name] = key
+			users, err := mergeHY2Users(v.Users, identities, f.Get("hy2-replace-identities") == "1")
+			if err != nil {
+				return err
 			}
+			v.Users = users
 		}
 		files, err := uploadTLSFiles(r)
 		if err != nil {
@@ -132,6 +130,28 @@ func (p *panel) changeHY2(r *http.Request, action string) error {
 		p.hy2Err = ""
 	}
 	return err
+}
+
+func mergeHY2Users(existing map[string]string, input string, replace bool) (map[string]string, error) {
+	users := make(map[string]string)
+	if !replace {
+		maps.Copy(users, existing)
+	}
+	for _, line := range strings.Split(input, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		name, key, found := strings.Cut(line, ":")
+		if !found || !hy2User.MatchString(name) || !hy2Key.MatchString(key) {
+			return nil, errors.New("Enter one valid relay identity and key per line as username:key.")
+		}
+		if _, exists := users[name]; exists {
+			return nil, errors.New("This relay identity is already listed. Choose a different name or replace the credential list.")
+		}
+		users[name] = key
+	}
+	return users, nil
 }
 
 func hy2Enabled(c configuration) bool { return c.HY2 != nil && c.HY2.Enabled }

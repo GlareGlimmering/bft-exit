@@ -17,6 +17,36 @@ document.addEventListener('click', event => {
   }
 });
 
+function randomHex(size) {
+  const bytes = globalThis.crypto.getRandomValues(new Uint8Array(size));
+  return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+document.querySelector('[data-generate-hy2]')?.addEventListener('click', event => {
+  const form = event.currentTarget.form;
+  const input = form.elements['hy2-identities'];
+  const error = form.querySelector('[role=alert]');
+  try {
+    const line = 'relay-' + randomHex(8) + ':' + randomHex(32);
+    const previous = input.value.trimEnd();
+    const prefix = previous ? previous + '\n' : '';
+    if (prefix.length + line.length > input.maxLength) {
+      throw new Error(tr('The credential field is full.', '凭据输入区已满。'));
+    }
+    input.value = prefix + line;
+    input.focus();
+    input.setSelectionRange(prefix.length, input.value.length);
+    error.hidden = true;
+    error.textContent = '';
+  } catch (failure) {
+    error.textContent = typeof globalThis.crypto?.getRandomValues === 'function'
+      ? failure.message
+      : tr('Secure random generation is unavailable. Open the panel in a supported browser.',
+        '无法使用安全随机数，请用支持该功能的浏览器打开面板。');
+    error.hidden = false;
+  }
+});
+
 function updateCertFields(select) {
   const custom = select.form.querySelector('[data-tls-custom]');
   const enabled = select.value === 'custom';

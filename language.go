@@ -6,7 +6,10 @@ import (
 )
 
 var englishText = strings.NewReplacer(
-	"每行填写 username:key。留空保留全部；填写则替换全部。", "Enter username:key on each line. Leave blank to keep all current credentials. Entering values replaces the entire list.",
+	"每行填写 username:key。请在保存前复制到中转端。", "Enter username:key on each line. Copy it for the relay before saving.",
+	"默认追加，留空保留现有凭据。", "New entries are appended by default. Leave blank to keep the current credentials.",
+	"生成中转身份和密钥", "Generate relay credentials",
+	"替换全部现有凭据", "Replace all existing credentials",
 	"多个地址以空格分隔。", "Separate addresses with spaces.",
 	"中转身份和密钥", "Relay identities and keys",
 	"证书 DNS 名称", "Certificate DNS name",

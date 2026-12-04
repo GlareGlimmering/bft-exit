@@ -68,7 +68,16 @@
             <label>UDP 端口<input name="hy2-port" type="number" min="1024" max="65535" required value="{{if $v}}{{$v.Port}}{{end}}"></label>
             <label class="wide">证书 DNS 名称<input name="hy2-name" required maxlength="253" value="{{if $v}}{{$v.ServerName}}{{end}}"></label>
             <label class="wide">中转来源 IPv4<input name="hy2-sources" required maxlength="1024" value="{{if $v}}{{range $i, $source := $v.Sources}}{{if $i}} {{end}}{{$source}}{{end}}{{end}}"><small>多个地址以空格分隔。</small></label>
-            <label class="wide">中转身份和密钥<textarea name="hy2-identities" rows="4" autocomplete="off" spellcheck="false" maxlength="11520" {{if not $v}}required{{end}}></textarea><small>每行填写 username:key。留空保留全部；填写则替换全部。</small></label>
+            <div class="wide">
+              <label>中转身份和密钥
+                <textarea name="hy2-identities" rows="4" autocomplete="off" spellcheck="false" maxlength="11520" {{if not $v}}required{{end}}></textarea>
+                <small>每行填写 username:key。请在保存前复制到中转端。{{if $v}}默认追加，留空保留现有凭据。{{end}}</small>
+              </label>
+              <div class="entry-controls">
+                <button type="button" class="quiet" data-generate-hy2>生成中转身份和密钥</button>
+                {{if $v}}<label class="entry-controls"><input type="checkbox" name="hy2-replace-identities" value="1">替换全部现有凭据</label>{{end}}
+              </div>
+            </div>
             <label>TLS 证书<input name="vless-cert" type="file" accept=".crt,.pem" {{if not $v}}required{{end}}></label>
             <label>TLS 私钥<input name="vless-key" type="file" accept=".key,.pem" {{if not $v}}required{{end}}></label>
           </div>

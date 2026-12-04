@@ -7,6 +7,7 @@ import (
 	"encoding/pem"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -17,6 +18,26 @@ import (
 	"testing"
 	"time"
 )
+
+func TestMergeHY2Users(t *testing.T) {
+	first, second := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	saved := map[string]string{"relay-a": first}
+
+	appended, err := mergeHY2Users(saved, "relay-b:"+second, false)
+	if err != nil || !maps.Equal(appended, map[string]string{"relay-a": first, "relay-b": second}) {
+		t.Fatal("appending should preserve saved credentials")
+	}
+	if _, err := mergeHY2Users(saved, "relay-a:"+second, false); err == nil {
+		t.Fatal("adding an existing identity should fail")
+	}
+	replaced, err := mergeHY2Users(saved, "relay-a:"+second, true)
+	if err != nil || !maps.Equal(replaced, map[string]string{"relay-a": second}) {
+		t.Fatal("explicit replacement should accept the new key")
+	}
+	if !maps.Equal(saved, map[string]string{"relay-a": first}) {
+		t.Fatal("edits should leave the saved map untouched until committed")
+	}
+}
 
 func TestHY2CoreInterop(t *testing.T) {
 	core := os.Getenv("BFT_EXIT_TEST_CORE")
