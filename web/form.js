@@ -16,7 +16,10 @@ if (languageMenu) {
 
 document.addEventListener('click', event => {
   const open = event.target.closest('[data-open-dialog]');
-  if (open) document.getElementById(open.dataset.openDialog)?.showModal();
+  if (open) {
+    if (open.hasAttribute('data-switch-dialog')) open.closest('dialog')?.close();
+    document.getElementById(open.dataset.openDialog)?.showModal();
+  }
   const close = event.target.closest('[data-close-dialog]');
   if (close) close.closest('dialog').close();
   const rotate = event.target.closest('[data-rotate-uuid]');
@@ -34,30 +37,196 @@ function randomHex(size) {
   return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
-document.querySelector('[data-generate-hy2]')?.addEventListener('click', event => {
-  const form = event.currentTarget.form;
-  const input = form.elements['hy2-identities'];
-  const error = form.querySelector('[role=alert]');
-  try {
-    const line = 'relay-' + randomHex(8) + ':' + randomHex(32);
-    const previous = input.value.trimEnd();
-    const prefix = previous ? previous + '\n' : '';
-    if (prefix.length + line.length > input.maxLength) {
-      throw new Error(tr('The credential field is full.', '凭据输入区已满。'));
+for (const relayEditor of document.querySelectorAll('[data-hy2-editor]')) {
+  const form = relayEditor.querySelector('form');
+  const list = form.querySelector('[data-relay-list]');
+  const preview = form.querySelector('[data-relay-preview]');
+  const name = preview.querySelector('[data-relay-name]');
+  const key = preview.querySelector('[data-relay-key]');
+  const generate = form.querySelector('[data-generate-hy2]');
+  const stage = form.querySelector('[data-stage-relay]');
+  const pending = new Map();
+  const empty = list.querySelector('[data-empty-relays]');
+  const replace = form.elements['hy2-replace-identities'];
+  const savedCount = list.querySelectorAll('[data-saved-relay]').length;
+  const sync = () => {
+    form.elements['hy2-identities'].value = [...pending].map(([id, secret]) => id + ':' + secret).join('\n');
+    if (empty) empty.hidden = pending.size > 0;
+  };
+  const clearPreview = () => {
+    name.value = key.value = '';
+    preview.hidden = true;
+    stage.disabled = true;
+  };
+  const showError = message => {
+    const error = form.querySelector('[role=alert]');
+    error.textContent = message;
+    error.hidden = !message;
+  };
+
+  generate.addEventListener('click', () => {
+    const total = pending.size + (replace?.checked ? 0 : savedCount);
+    if (total >= 64) {
+      showError(tr('The list already contains 64 credentials.', '凭据列表已达到 64 项。'));
+      return;
     }
-    input.value = prefix + line;
-    input.focus();
-    input.setSelectionRange(prefix.length, input.value.length);
-    error.hidden = true;
-    error.textContent = '';
-  } catch (failure) {
-    error.textContent = typeof globalThis.crypto?.getRandomValues === 'function'
-      ? failure.message
-      : tr('Secure random generation is unavailable. Open the panel in a supported browser.',
-        '无法使用安全随机数，请用支持该功能的浏览器打开面板。');
-    error.hidden = false;
+    try {
+      name.value = 'relay-' + randomHex(8);
+      key.value = randomHex(32);
+      preview.hidden = false;
+      stage.disabled = false;
+      stage.focus();
+      showError('');
+    } catch (_) {
+      clearPreview();
+      showError(tr('Secure random generation is unavailable in this browser.',
+        '此浏览器无法使用安全随机数。'));
+    }
+  });
+  stage.addEventListener('click', () => {
+    const id = name.value;
+    if (!id || !key.value) return;
+    const total = pending.size + (replace?.checked ? 0 : savedCount);
+    if (total >= 64 || pending.has(id) || [...list.querySelectorAll('[data-copy-relay]')].some(row => row.dataset.copyRelay === id)) {
+      showError(tr('The list is full or the identity already exists.', '列表已满或中转身份已存在。'));
+      return;
+    }
+    const row = form.querySelector('[data-relay-row]').content.firstElementChild.cloneNode(true);
+    row.querySelector('code').textContent = id;
+    row.querySelector('[data-remove-relay]').addEventListener('click', () => {
+      pending.delete(id);
+      row.remove();
+      sync();
+      generate.focus();
+    });
+    pending.set(id, key.value);
+    list.append(row);
+    sync();
+    clearPreview();
+    showError('');
+    generate.focus();
+  });
+
+  form.addEventListener('submit', event => {
+    let message;
+    if (!preview.hidden) {
+      message = tr('Add the generated credential before saving.', '请先提交生成的凭据再保存。');
+    } else if ((!savedCount || replace?.checked) && !pending.size) {
+      message = tr('Generate and add at least one credential.', '请至少生成并提交一组凭据。');
+    } else if (pending.size + (replace?.checked ? 0 : savedCount) > 64) {
+      message = tr('The list can hold at most 64 credentials.', '凭据列表最多可保存 64 项。');
+    }
+    if (message) {
+      event.preventDefault();
+      event.stopPropagation();
+      showError(message);
+    }
+  });
+
+  relayEditor.addEventListener('close', () => {
+    pending.clear();
+    form.reset();
+    for (const row of list.querySelectorAll('.credential-enter')) row.remove();
+    sync();
+    clearPreview();
+    showError('');
+  });
+
+  for (const button of list.querySelectorAll('[data-copy-relay]')) {
+    const label = button.querySelector('span');
+    const copyLabel = label.textContent;
+    let retryValue;
+    let request;
+    const resetCopy = () => {
+      request?.abort();
+      retryValue = undefined;
+      label.textContent = copyLabel;
+      button.disabled = false;
+    };
+    relayEditor.addEventListener('close', resetCopy);
+
+    button.addEventListener('click', async () => {
+      if (retryValue) {
+        if (copyWithSelection(relayEditor, retryValue)) {
+          resetCopy();
+          showError('');
+          markCopied(button);
+        } else {
+          showError(tr('Browser clipboard access is blocked.', '浏览器禁止访问剪贴板。'));
+        }
+        return;
+      }
+
+      const controller = new AbortController();
+      request = controller;
+      button.disabled = true;
+      const body = new URLSearchParams({
+        action: 'hy2-copy-credential',
+        csrf: form.elements.csrf.value,
+        revision: form.elements.revision.value,
+        'hy2-id': form.elements['hy2-id'].value,
+        'hy2-relay-name': button.dataset.copyRelay
+      });
+      const value = fetch('/', { method: 'POST', body, signal: controller.signal }).then(response => {
+        if (!response.ok || response.redirected) throw new Error();
+        return response.text();
+      });
+      try {
+        const clipboard = navigator.clipboard;
+        if (typeof ClipboardItem === 'function' && clipboard?.write) {
+          const data = value.then(secret => new Blob([secret], { type: 'text/plain' }));
+          await Promise.all([data, clipboard.write([new ClipboardItem({ 'text/plain': data })])]);
+        } else {
+          if (!clipboard) throw new Error();
+          await clipboard.writeText(await value);
+        }
+        if (controller.signal.aborted) return;
+        showError('');
+        markCopied(button);
+      } catch (_) {
+        if (controller.signal.aborted) return;
+        try {
+          const secret = await value;
+          if (controller.signal.aborted) return;
+          if (copyWithSelection(relayEditor, secret)) {
+            showError('');
+            markCopied(button);
+          } else {
+            retryValue = secret;
+            label.textContent = tr('Copy again', '再点一次复制');
+            showError(tr('Click the copy button again to give the browser permission.',
+              '请再点一次复制按钮，浏览器需要一次新的点击。'));
+          }
+        } catch (_) {
+          if (!controller.signal.aborted) {
+            showError(tr('Could not load the credential. Refresh the panel and try again.',
+              '无法读取凭据，请刷新面板后重试。'));
+          }
+        }
+      } finally {
+        if (request === controller) button.disabled = false;
+      }
+    });
   }
-});
+}
+
+function copyWithSelection(dialog, value) {
+  const previous = document.activeElement;
+  const input = document.createElement('textarea');
+  input.className = 'clipboard-buffer';
+  input.readOnly = true;
+  input.value = value;
+  dialog.append(input);
+  try {
+    input.select();
+    return document.execCommand('copy');
+  } catch (_) {
+    return false;
+  } finally {
+    input.remove();
+    previous?.focus();
+  }
+}
 
 function updateCertFields(select) {
   const custom = select.form.querySelector('[data-tls-custom]');
@@ -77,19 +246,23 @@ document.addEventListener('change', event => {
 const copyFeedback = document.querySelector('[data-copy-feedback]');
 let copyTimeout;
 let previousCopy;
+function markCopied(button) {
+  clearTimeout(copyTimeout);
+  previousCopy?.removeAttribute('data-copied');
+  previousCopy = button;
+  button.setAttribute('data-copied', '');
+  copyFeedback.textContent = tr('Copied', '已复制');
+  copyTimeout = setTimeout(() => {
+    button.removeAttribute('data-copied');
+    copyFeedback.textContent = '';
+  }, 1600);
+}
+
 for (const button of document.querySelectorAll('[data-copy-value]')) {
   button.addEventListener('click', async () => {
     try {
       await navigator.clipboard.writeText(button.dataset.copyValue);
-      clearTimeout(copyTimeout);
-      previousCopy?.removeAttribute('data-copied');
-      previousCopy = button;
-      button.setAttribute('data-copied', '');
-      copyFeedback.textContent = tr("Copied", "已复制");
-      copyTimeout = setTimeout(() => {
-        button.removeAttribute('data-copied');
-        copyFeedback.textContent = '';
-      }, 1600);
+      markCopied(button);
     } catch (_) {
       window.prompt(tr("Copy this value", "请复制"), button.dataset.copyValue);
     }
@@ -123,11 +296,39 @@ for (const zone of document.querySelectorAll('.file-drop')) {
   });
 }
 
+const confirmation = document.getElementById('action-confirm');
+let pendingAction;
+let confirmedAction;
+confirmation?.querySelector('[data-confirm-action]').addEventListener('click', () => {
+  const button = pendingAction;
+  if (!button?.form) return;
+  pendingAction = undefined;
+  confirmation.close();
+  confirmedAction = button;
+  try {
+    button.form.requestSubmit(button);
+  } finally {
+    confirmedAction = undefined;
+  }
+});
+confirmation?.addEventListener('close', () => {
+  if (confirmation.open) return;
+  pendingAction?.focus();
+  pendingAction = undefined;
+});
+
 document.addEventListener('submit', async event => {
   const button = event.submitter;
   if (!button) return;
-  if (button.dataset.confirm && !window.confirm(button.dataset.confirm)) {
+  if (button.dataset.confirm && button !== confirmedAction) {
     event.preventDefault();
+    if (!confirmation || confirmation.open) return;
+    pendingAction = button;
+    confirmation.querySelector('#action-confirm-title').textContent = button.dataset.confirmTitle;
+    confirmation.querySelector('#action-confirm-note').textContent = button.dataset.confirm;
+    confirmation.querySelector('[data-confirm-action]').textContent =
+      button.dataset.confirmLabel || button.textContent.trim();
+    confirmation.showModal();
     return;
   }
   if (button.hasAttribute('data-start')) {

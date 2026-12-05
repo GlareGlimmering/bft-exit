@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 )
 
@@ -57,13 +58,16 @@ func uninstall(dir string, args []string, input io.Reader, output io.Writer) err
 			return err
 		}
 	}
+	if _, err := run("systemctl", "", "stop", "bft-exit-hy2@*.service"); err != nil {
+		return err
+	}
 	if err := (network{}).apply(configuration{}); err != nil {
 		return err
 	}
 	if err := clearManagedHostRules(); err != nil {
 		return err
 	}
-	for _, unit := range []string{panelUnit, vlessUnit, hy2Unit} {
+	for _, unit := range []string{panelUnit, vlessUnit, hy2Unit, "bft-exit-hy2@.service"} {
 		if err := removeInstalledFile(unitDirectory + unit); err != nil {
 			return err
 		}
@@ -74,6 +78,20 @@ func uninstall(dir string, args []string, input io.Reader, output io.Writer) err
 	for _, name := range []string{"hy2.json", "hy2.crt", "hy2.key"} {
 		if err := removeInstalledFile(defaultStateDir + "/" + name); err != nil {
 			return err
+		}
+	}
+	for _, ext := range []string{".json", ".crt", ".key"} {
+		paths, err := filepath.Glob(filepath.Join(dir, "hy2-*"+ext))
+		if err != nil {
+			return err
+		}
+		for _, path := range paths {
+			id := strings.TrimSuffix(strings.TrimPrefix(filepath.Base(path), "hy2-"), ext)
+			if uuidPattern.MatchString(id) {
+				if err := removeInstalledFile(path); err != nil {
+					return err
+				}
+			}
 		}
 	}
 	if purge {

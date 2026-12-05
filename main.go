@@ -74,7 +74,8 @@ type model struct {
 	Config         configuration
 	Health         health
 	FirewallStatus string
-	HY2Up          bool
+	HY2Up          map[string]bool
+	HY2Forms       []hy2Config
 	HY2Error       string
 	VLESSUp        bool
 	Xray           bool
@@ -146,7 +147,7 @@ func start(dir, address string, args []string) error {
 		log.Printf("startup VLESS: %s", p.vlessErr)
 	}
 	if hy2Enabled(p.config) && !p.hy2FirewallBlocked {
-		if err := applyHY2(dir, p.config); err != nil {
+		if err := startEnabledHY2(dir, p.config); err != nil {
 			p.hy2Err = err.Error()
 			log.Printf("startup HY2: %s", p.hy2Err)
 		}
@@ -399,6 +400,9 @@ func (p *panel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var err error
 	status := "saved"
 	switch action {
+	case "hy2-copy-credential":
+		p.copyHY2Credential(w, r.PostForm.Get("hy2-id"), r.PostForm.Get("hy2-relay-name"))
+		return
 	case "hy2-save", "hy2-start", "hy2-stop", "hy2-delete":
 		err = p.changeHY2(r, action)
 	case "tls-save":
@@ -457,7 +461,11 @@ func (p *panel) page(session, tab, message string) model {
 	}
 	data.InboundForms = append(slices.Clone(data.Config.VLESS), vlessConfig{Port: port})
 	data.HY2Error = p.hy2Err
-	data.HY2Up = hy2Enabled(p.config) && !p.hy2FirewallBlocked && hy2Listening(p.config.HY2)
+	data.HY2Forms = append(slices.Clone(p.config.HY2), hy2Config{Listen: "0.0.0.0"})
+	data.HY2Up = make(map[string]bool, len(p.config.HY2))
+	for _, entry := range p.config.HY2 {
+		data.HY2Up[entry.ID] = entry.Enabled && !p.hy2FirewallBlocked && hy2Listening(&entry)
+	}
 	data.VLESSUp, data.Xray, data.VLESSError = vlessUp, xrayErr == nil, p.vlessErr
 	data.CandidateUUID, data.UUIDProof = candidate, p.uuidProof(candidate)
 	return data

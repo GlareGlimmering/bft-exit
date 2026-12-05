@@ -20,7 +20,7 @@ const interfaceName = "bft-exit"
 var validInterface = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,14}$`)
 
 type configuration struct {
-	HY2       *hy2Config    `json:"hy2Inbound,omitempty"`
+	HY2       []hy2Config   `json:"hy2Inbounds,omitempty"`
 	Enabled   bool          `json:"enabled"`
 	Port      int           `json:"port"`
 	Relay     string        `json:"relay"`
@@ -181,7 +181,8 @@ func writePrivateFile(path string, data []byte) error {
 func loadConfig(dir string) (configuration, error) {
 	var c struct {
 		configuration
-		Legacy vlessConfig `json:"vless"`
+		Legacy    vlessConfig `json:"vless"`
+		LegacyHY2 *hy2Config  `json:"hy2Inbound"`
 	}
 	data, err := os.ReadFile(filepath.Join(dir, "config.json"))
 	if err != nil {
@@ -195,7 +196,11 @@ func loadConfig(dir string) (configuration, error) {
 		c.Legacy.Name = "普通入站"
 		c.VLESS = []vlessConfig{c.Legacy}
 	}
-	return c.configuration, validateVLESS(c.VLESS)
+	if len(c.HY2) == 0 && c.LegacyHY2 != nil {
+		c.LegacyHY2.ID = legacyHY2ID
+		c.HY2 = []hy2Config{*c.LegacyHY2}
+	}
+	return c.configuration, errors.Join(validateVLESS(c.VLESS), validateHY2Layout(c.HY2, c.Port))
 }
 
 func initState(dir string) error {

@@ -19,6 +19,40 @@ import (
 	"time"
 )
 
+func TestHY2ListenerMigration(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "config.json"),
+		[]byte(`{"port":51820,"hy2Inbound":{"enabled":true,"listen":"0.0.0.0","port":2443,"users":{"relay":"legacy-key"}}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	config, err := loadConfig(dir)
+	if err != nil || len(config.HY2) != 1 {
+		t.Fatalf("legacy HY2 listener could not be loaded: %v", err)
+	}
+	first := config.HY2[0]
+	if !first.Enabled || first.Users["relay"] != "legacy-key" || first.unit() != hy2Unit {
+		t.Fatal("legacy HY2 listener changed during migration")
+	}
+	config.HY2 = append(config.HY2, hy2Config{ID: newUUID(), Port: 2444})
+	if err := validateHY2Layout(config.HY2, config.Port); err != nil {
+		t.Fatal(err)
+	}
+	if config.HY2[1].unit() == first.unit() || config.HY2[1].runtimeBase(dir) == first.runtimeBase(dir) {
+		t.Fatal("HY2 listeners must use separate units and runtime files")
+	}
+	if err := writeConfig(dir, config); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := loadConfig(dir)
+	if err != nil || len(saved.HY2) != 2 {
+		t.Fatalf("HY2 listener list did not survive reload: %v", err)
+	}
+	saved.HY2[1].Port = first.Port
+	if err := validateHY2Layout(saved.HY2, saved.Port); err == nil {
+		t.Fatal("duplicate HY2 UDP port was accepted")
+	}
+}
+
 func TestMergeHY2Users(t *testing.T) {
 	first, second := strings.Repeat("a", 64), strings.Repeat("b", 64)
 	saved := map[string]string{"relay-a": first}
@@ -86,7 +120,7 @@ func TestHY2CoreInterop(t *testing.T) {
 	if err := v.validate(v.Port); err == nil {
 		t.Fatal("WireGuard and HY2 must use distinct UDP ports")
 	}
-	rules := hostRules(configuration{HY2: v})
+	rules := hostRules(configuration{HY2: []hy2Config{*v}})
 	if !strings.Contains(rules, "ip saddr 192.0.2.2 udp dport 35424 accept\n") ||
 		!strings.Contains(rules, "udp dport 35424 drop\n") {
 		t.Fatalf("missing HY2 firewall rules: %s", rules)
@@ -101,7 +135,7 @@ func TestHY2CoreInterop(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := syncHostFirewall(configuration{HY2: v, Port: 51820}); err != nil {
+	if err := syncHostFirewall(configuration{HY2: []hy2Config{*v}, Port: 51820}); err != nil {
 		t.Fatal(err)
 	}
 	write := func(name string, data []byte) string {

@@ -196,8 +196,8 @@ func (p *panel) saveWireGuard(r *http.Request, action string) error {
 	next.Peers = append([]peer(nil), next.Peers...)
 	if action == "wg-save" {
 		next.Port, _ = strconv.Atoi(form.Get("port"))
-		if next.HY2 != nil && next.Port == next.HY2.Port {
-			return errors.New("The WireGuard UDP port conflicts with the HY2 listener.")
+		if err := validateHY2Layout(next.HY2, next.Port); err != nil {
+			return err
 		}
 		next.Listen = strings.TrimSpace(form.Get("wg-listen"))
 		next.WAN = strings.TrimSpace(form.Get("wan"))

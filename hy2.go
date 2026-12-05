@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -24,8 +25,9 @@ import (
 var hy2Checksums string
 
 const (
-	hy2Unit = "bft-exit-hy2.service"
-	hy2Core = "/usr/local/bin/bft-exit-hy2-core"
+	legacyHY2ID = "legacy"
+	hy2Unit     = "bft-exit-hy2.service"
+	hy2Core     = "/usr/local/bin/bft-exit-hy2-core"
 )
 
 var (
@@ -34,6 +36,7 @@ var (
 )
 
 type hy2Config struct {
+	ID         string            `json:"id"`
 	Enabled    bool              `json:"enabled"`
 	Listen     string            `json:"listen"`
 	Port       int               `json:"port"`
@@ -43,21 +46,28 @@ type hy2Config struct {
 	TLS        tlsFiles          `json:"tls"`
 }
 
-func (v *hy2Config) validate(wgPort int) error {
-	if v == nil {
-		return nil
-	}
+func (v *hy2Config) validateNetwork(wgPort int) error {
 	ip, err := netip.ParseAddr(v.Listen)
 	if err != nil || !ip.Is4() || v.Port < 1024 || v.Port > 65535 || v.Port == wgPort {
 		return errors.New("Use an IPv4 address and a UDP port from 1024 to 65535 distinct from the WireGuard port.")
 	}
-	if len(v.Sources) == 0 || len(v.Sources) > 64 || len(v.Users) == 0 || len(v.Users) > 64 {
-		return errors.New("Set 1–64 relay source IPv4 addresses and 1–64 relay identities.")
+	if len(v.Sources) == 0 || len(v.Sources) > 64 {
+		return errors.New("Set 1–64 relay source IPv4 addresses.")
 	}
 	for _, source := range v.Sources {
 		if !validRelay(source) {
 			return errors.New("Invalid relay source IPv4 address.")
 		}
+	}
+	return nil
+}
+
+func (v *hy2Config) validate(wgPort int) error {
+	if err := v.validateNetwork(wgPort); err != nil {
+		return err
+	}
+	if len(v.Users) == 0 || len(v.Users) > 64 {
+		return errors.New("Set 1–64 relay identities.")
 	}
 	keys := make(map[string]bool, len(v.Users))
 	for username, key := range v.Users {
@@ -78,12 +88,18 @@ func (v *hy2Config) validate(wgPort int) error {
 
 func (p *panel) changeHY2(r *http.Request, action string) error {
 	next := p.config
-	previous := p.config
-	v := hy2Config{}
-	if previous.HY2 != nil {
-		v = *previous.HY2
+	next.HY2 = slices.Clone(next.HY2)
+	id := r.PostForm.Get("hy2-id")
+	previous := findHY2(p.config.HY2, id)
+	if previous == nil && (id != "" || action != "hy2-save") {
+		return errors.New("HY2 listener not found. Refresh and try again.")
 	}
-	next.HY2 = &v
+	v := hy2Config{}
+	if previous != nil {
+		v = *previous
+	} else {
+		v.ID = newUUID()
+	}
 	switch action {
 	case "hy2-save":
 		f := r.PostForm
@@ -105,24 +121,39 @@ func (p *panel) changeHY2(r *http.Request, action string) error {
 		if len(files.Cert) != 0 {
 			v.TLS = files
 		}
-	case "hy2-start", "hy2-stop", "hy2-delete":
-		if previous.HY2 == nil {
-			return errors.New("Save an HY2 listener first.")
-		}
+	case "hy2-start", "hy2-stop":
 		v.Enabled = action == "hy2-start"
-		if action == "hy2-delete" {
-			next.HY2 = nil
-		}
 	}
-	if err := next.HY2.validate(next.Port); err != nil {
+	index := slices.IndexFunc(next.HY2, func(entry hy2Config) bool { return entry.ID == v.ID })
+	var current *hy2Config
+	if action == "hy2-delete" {
+		next.HY2 = slices.Delete(next.HY2, index, index+1)
+	} else {
+		if action == "hy2-save" || v.Enabled {
+			if err := v.validate(next.Port); err != nil {
+				return err
+			}
+		}
+		if index < 0 {
+			next.HY2 = append(next.HY2, v)
+		} else {
+			next.HY2[index] = v
+		}
+		current = &v
+	}
+	if err := validateHY2Layout(next.HY2, next.Port); err != nil {
 		return err
 	}
 	err := p.commitConfig(next, func() error {
-		if !hy2Enabled(next) && !hy2Enabled(previous) {
+		if (current == nil || !current.Enabled) && (previous == nil || !previous.Enabled) {
 			return nil
 		}
-		if err := applyHY2(p.stateDir, next); err != nil {
-			return errors.Join(err, applyHY2(p.stateDir, previous))
+		if err := applyHY2(p.stateDir, next, &v, current != nil && current.Enabled); err != nil {
+			rollback := previous
+			if rollback == nil {
+				rollback = &v
+			}
+			return errors.Join(err, applyHY2(p.stateDir, p.config, rollback, previous != nil && previous.Enabled))
 		}
 		return nil
 	})
@@ -154,7 +185,71 @@ func mergeHY2Users(existing map[string]string, input string, replace bool) (map[
 	return users, nil
 }
 
-func hy2Enabled(c configuration) bool { return c.HY2 != nil && c.HY2.Enabled }
+func findHY2(entries []hy2Config, id string) *hy2Config {
+	for i := range entries {
+		if entries[i].ID == id {
+			return &entries[i]
+		}
+	}
+	return nil
+}
+
+func validateHY2Layout(entries []hy2Config, wgPort int) error {
+	if len(entries) > 16 {
+		return errors.New("Up to 16 HY2 listeners are supported.")
+	}
+	ids := make(map[string]bool, len(entries))
+	ports := map[int]bool{wgPort: true}
+	for _, v := range entries {
+		if (v.ID != legacyHY2ID && !uuidPattern.MatchString(v.ID)) || ids[v.ID] {
+			return errors.New("Invalid or duplicate HY2 listener identity.")
+		}
+		if ports[v.Port] {
+			return errors.New("Each HY2 and WireGuard listener requires a distinct UDP port.")
+		}
+		ids[v.ID], ports[v.Port] = true, true
+	}
+	return nil
+}
+
+func (v *hy2Config) unit() string {
+	if v.ID == legacyHY2ID {
+		return hy2Unit
+	}
+	return "bft-exit-hy2@" + v.ID + ".service"
+}
+
+func (v *hy2Config) runtimeBase(dir string) string {
+	if v.ID == legacyHY2ID {
+		return filepath.Join(dir, "hy2")
+	}
+	return filepath.Join(dir, "hy2-"+v.ID)
+}
+
+func hy2Enabled(c configuration) bool {
+	return slices.ContainsFunc(c.HY2, func(entry hy2Config) bool { return entry.Enabled })
+}
+
+func (p *panel) copyHY2Credential(w http.ResponseWriter, id, name string) {
+	if entry := findHY2(p.config.HY2, id); entry != nil {
+		if key, exists := entry.Users[name]; exists {
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			fmt.Fprint(w, name, ":", key)
+			return
+		}
+	}
+	http.Error(w, "Relay identity not found.", http.StatusNotFound)
+}
+
+func startEnabledHY2(dir string, c configuration) error {
+	var result error
+	for _, entry := range c.HY2 {
+		if entry.Enabled {
+			result = errors.Join(result, applyHY2(dir, c, &entry, true))
+		}
+	}
+	return result
+}
 
 func verifyHY2Core() error {
 	asset := "bft-core-linux-" + runtime.GOARCH
@@ -194,33 +289,34 @@ func hy2CoreConfig(v *hy2Config, cert, key string) ([]byte, error) {
 	})
 }
 
-func applyHY2(dir string, c configuration) error {
+func applyHY2(dir string, c configuration, v *hy2Config, enabled bool) error {
 	if dir != defaultStateDir {
 		return errors.New("HY2 requires the standard BFT Exit state directory.")
 	}
-	if hy2Enabled(c) {
+	if enabled {
+		if err := v.validate(c.Port); err != nil {
+			return err
+		}
 		if err := verifyHY2Core(); err != nil {
 			return err
 		}
 	}
 	// Stop the old process before changing its port or source allowlist.
-	if _, err := run("systemctl", "", "stop", hy2Unit); err != nil {
+	if _, err := run("systemctl", "", "stop", v.unit()); err != nil {
 		return errors.New("Could not stop the HY2 service.")
 	}
 	if err := syncHostFirewall(c); err != nil {
 		return err
 	}
-	path := filepath.Join(dir, "hy2.json")
-	cert := filepath.Join(dir, "hy2.crt")
-	key := filepath.Join(dir, "hy2.key")
-	if !hy2Enabled(c) {
+	base := v.runtimeBase(dir)
+	path, cert, key := base+".json", base+".crt", base+".key"
+	if !enabled {
 		return errors.Join(removeInstalledFile(path), removeInstalledFile(cert), removeInstalledFile(key))
 	}
-	v := c.HY2
 	if sockets, err := run("ss", "", "-H", "-uln", "sport", "=", ":"+strconv.Itoa(v.Port)); err != nil || strings.TrimSpace(sockets) != "" {
 		return errors.New("Could not reserve the HY2 UDP port. Check for another listener.")
 	}
-	const credentials = "/run/credentials/bft-exit-hy2.service/"
+	credentials := "/run/credentials/" + v.unit() + "/"
 	data, err := hy2CoreConfig(v, credentials+"server.crt", credentials+"server.key")
 	if err != nil {
 		return err
@@ -233,7 +329,7 @@ func applyHY2(dir string, c configuration) error {
 			return err
 		}
 	}
-	if _, err := run("systemctl", "", "start", hy2Unit); err != nil {
+	if _, err := run("systemctl", "", "start", v.unit()); err != nil {
 		return errors.New("Could not start HY2. Check the Core installation and the service journal.")
 	}
 	for limit := time.Now().Add(2 * time.Second); time.Now().Before(limit); time.Sleep(100 * time.Millisecond) {
@@ -241,12 +337,12 @@ func applyHY2(dir string, c configuration) error {
 			return nil
 		}
 	}
-	_, err = run("systemctl", "", "stop", hy2Unit)
+	_, err = run("systemctl", "", "stop", v.unit())
 	return errors.Join(fmt.Errorf("HY2 did not start listening on UDP %d. Check its service journal.", v.Port), err)
 }
 
 func hy2Listening(v *hy2Config) bool {
-	if _, err := run("systemctl", "", "is-active", "--quiet", hy2Unit); err != nil {
+	if _, err := run("systemctl", "", "is-active", "--quiet", v.unit()); err != nil {
 		return false
 	}
 	return hy2SocketListening(v)

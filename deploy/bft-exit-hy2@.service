@@ -1,0 +1,22 @@
+[Unit]
+Description=BFT Exit HY2 UDP data listener
+PartOf=bft-exit.service
+After=network-online.target nftables.service
+
+[Service]
+Type=exec
+LoadCredential=config.json:/var/lib/bft-exit/hy2-%i.json
+LoadCredential=server.crt:/var/lib/bft-exit/hy2-%i.crt
+LoadCredential=server.key:/var/lib/bft-exit/hy2-%i.key
+ExecStart=/usr/local/bin/bft-exit-hy2-core server -c %d/config.json --log-level warn --disable-update-check
+Restart=on-failure
+RestartSec=2s
+TimeoutStopSec=3s
+DynamicUser=yes
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK

@@ -14,7 +14,9 @@
     <a href="/" class="brand"><img src="/logo.svg?v={{assetRevision}}" alt="" width="40" height="40"> BFT <span>Exit</span></a>
     <div class="entry-controls">
     <details class="language-menu" data-language-menu>
-      <summary aria-label="切换语言" title="切换语言"><span aria-hidden="true">文</span></summary>
+      <summary aria-label="切换语言" title="切换语言"><svg class="translate-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M2.5 6.5h12M8.5 3.5v3m4 0c-.9 4.2-4.5 7.5-9 9m2-6c1.2 2.5 3.4 4.5 6 5.5M13 21l4.5-10 4.5 10m-7.5-3h6"/>
+      </svg></summary>
       <nav class="language-options" aria-label="界面语言">
         <a href="?tab={{.Tab}}&amp;lang=en" lang="en" {{if eq .Language "en"}}aria-current="true"{{end}}>English</a>
         <a href="?tab={{.Tab}}&amp;lang=zh-CN" lang="zh-CN" {{if eq .Language "zh-CN"}}aria-current="true"{{end}}>简体中文</a>
@@ -40,8 +42,7 @@
       {{if eq .Tab "ordinary"}}
       <div class="entry-controls">
         <button type="button" class="quiet" data-open-dialog="shared-tls">证书管理</button>
-        <button type="button" data-open-dialog="ordinary-">新增入站</button>
-        <button type="button" data-open-dialog="hy2-editor">{{if .Config.HY2}}编辑 HY2{{else}}新增 HY2{{end}}</button>
+        <button type="button" data-open-dialog="inbound-type">新增入站</button>
       </div>
       {{end}}
     </div>
@@ -52,44 +53,69 @@
     {{if eq .Tab "ordinary"}}
     <section class="region" id="hy2">
       {{if .HY2Error}}<p class="alert" role="status">{{.HY2Error}}</p>{{end}}
-      {{with .Config.HY2}}
-      <section class="card">
-        <h2>HY2 / QUIC</h2>
-        <p>{{.Listen}}:{{.Port}}/UDP · {{.ServerName}} · {{if .Enabled}}{{if $.HY2Up}}{{template "inbound-status" "在线"}}{{else}}{{template "inbound-status" "未运行"}}{{end}}{{else}}{{template "inbound-status" "已关闭"}}{{end}}</p>
-        <p>{{range $name, $_ := .Users}}<code>{{$name}}</code> {{end}}</p>
-        <form method="post" action="/" class="entry-controls">
-          {{template "fields" $}}
-          <button name="action" value="hy2-{{if .Enabled}}stop{{else}}start{{end}}" class="quiet">{{if .Enabled}}关闭{{else}}开启{{end}}</button>
-          <button name="action" value="hy2-delete" class="danger" data-confirm="Delete this HY2 listener?">删除</button>
-        </form>
-      </section>
-      {{end}}
-      <dialog class="entry-editor" id="hy2-editor" aria-labelledby="hy2-title">
-        <h2 id="hy2-title">HY2 / QUIC</h2>
+      <dialog class="entry-editor" id="inbound-type" aria-labelledby="inbound-type-title">
+        <div class="editor-heading">
+          <h2 id="inbound-type-title">新增入站</h2>
+          <button type="button" class="quiet" data-close-dialog aria-label="关闭">×</button>
+        </div>
+        <div class="fields inbound-types">
+          <button type="button" class="quiet" data-open-dialog="hy2-editor-" data-switch-dialog><strong>HY2</strong><small>QUIC · UDP</small></button>
+          <button type="button" class="quiet" data-open-dialog="ordinary-" data-switch-dialog><strong>VLESS</strong><small>TLS · TCP</small></button>
+        </div>
+      </dialog>
+      {{range .HY2Forms}}
+      <dialog class="entry-editor" id="hy2-editor-{{.ID}}" data-hy2-editor aria-labelledby="hy2-title-{{.ID}}">
+        <div class="editor-heading">
+          <h2 id="hy2-title-{{.ID}}">{{if .ID}}编辑 HY2{{else}}新增 HY2{{end}}</h2>
+          <button type="button" class="quiet" data-close-dialog aria-label="关闭">×</button>
+        </div>
         <form data-dialog-form method="post" action="/" enctype="multipart/form-data">
-          {{template "fields" .}}
-          {{$v := .Config.HY2}}
+          {{template "fields" $}}
+          <input type="hidden" name="hy2-id" value="{{.ID}}">
+          {{$v := .}}
           <div class="fields">
-            <label>监听 IPv4<input name="hy2-listen" required value="{{if $v}}{{$v.Listen}}{{else}}0.0.0.0{{end}}"></label>
-            <label>UDP 端口<input name="hy2-port" type="number" min="1024" max="65535" required value="{{if $v}}{{$v.Port}}{{end}}"></label>
-            <label class="wide">证书 DNS 名称<input name="hy2-name" required maxlength="253" value="{{if $v}}{{$v.ServerName}}{{end}}"></label>
-            <label class="wide">中转来源 IPv4<input name="hy2-sources" required maxlength="1024" value="{{if $v}}{{range $i, $source := $v.Sources}}{{if $i}} {{end}}{{$source}}{{end}}{{end}}"><small>多个地址以空格分隔。</small></label>
-            <div class="wide">
-              <label>中转身份和密钥
-                <textarea name="hy2-identities" rows="4" autocomplete="off" spellcheck="false" maxlength="11520" {{if not $v}}required{{end}}></textarea>
-                <small>每行填写 username:key。请在保存前复制到中转端。{{if $v}}默认追加，留空保留现有凭据。{{end}}</small>
-              </label>
-              <div class="entry-controls">
-                <button type="button" class="quiet" data-generate-hy2>生成中转身份和密钥</button>
-                {{if $v}}<label class="entry-controls"><input type="checkbox" name="hy2-replace-identities" value="1">替换全部现有凭据</label>{{end}}
+            <label>监听 IPv4<input name="hy2-listen" required value="{{if $v.ID}}{{$v.Listen}}{{else}}0.0.0.0{{end}}"></label>
+            <label>UDP 端口<input name="hy2-port" type="number" min="1024" max="65535" required value="{{if $v.ID}}{{$v.Port}}{{end}}"></label>
+            <label class="wide">证书 DNS 名称<input name="hy2-name" required maxlength="253" value="{{if $v.ID}}{{$v.ServerName}}{{end}}"></label>
+            <label class="wide">中转来源 IPv4<input name="hy2-sources" required maxlength="1024" value="{{if $v.ID}}{{range $i, $source := $v.Sources}}{{if $i}} {{end}}{{$source}}{{end}}{{end}}"><small>多个地址以空格分隔。</small></label>
+            <fieldset class="wide relay-credentials">
+              <legend>中转身份和密钥</legend>
+              <div class="credential-list" data-relay-list>
+                {{if $v.ID}}{{range $name, $_ := $v.Users}}
+                <div class="credential-row" data-saved-relay>
+                  <code>{{$name}}</code>
+                  <span class="credential-mask" aria-label="密钥已隐藏">••••••••</span>
+                  <button type="button" class="quiet copy-value" data-copy-relay="{{$name}}" aria-label="复制凭据 {{$name}}"><span>复制凭据</span><span class="copy-confirm" aria-hidden="true">✓</span></button>
+                </div>
+                {{end}}{{else}}<p class="credential-empty" data-empty-relays>还没有中转凭据。</p>{{end}}
               </div>
-            </div>
-            {{template "tls-upload-fields" (or (and $v "optional") "required")}}
+              <input type="hidden" name="hy2-identities">
+              <template data-relay-row>
+                <div class="credential-row credential-enter">
+                  <code></code>
+                  <span class="credential-mask" aria-label="密钥已隐藏">••••••••</span>
+                  <span class="credential-draft">待保存</span>
+                  <button type="button" class="quiet" data-remove-relay>移除</button>
+                </div>
+              </template>
+              <div class="fields credential-preview credential-enter" data-relay-preview hidden>
+                <label>中转身份<input type="text" data-relay-name readonly></label>
+                <label>中转密钥<input type="password" data-relay-key autocomplete="off" readonly></label>
+              </div>
+              <div class="entry-controls credential-actions">
+                <button type="button" class="quiet" data-generate-hy2>生成中转身份和密钥</button>
+                <button type="button" data-stage-relay disabled>提交凭据</button>
+              </div>
+              {{if $v.ID}}<label class="check"><input type="checkbox" name="hy2-replace-identities" value="1">保存时以新凭据替换已有凭据</label>{{end}}
+            </fieldset>
+            {{if $v.ID}}<small class="wide">留空保留当前 HY2 证书和私钥。</small>{{end}}
+            {{template "tls-upload-fields" (or (and $v.ID "optional") "required")}}
           </div>
           <p class="alert" hidden role="alert"></p>
           <div class="actions"><button type="button" class="quiet" data-close-dialog>取消</button><button name="action" value="hy2-save">保存</button></div>
         </form>
       </dialog>
+      {{end}}
     </section>
     <section class="region" id="vless">
       {{if not .Xray}}<p class="alert" role="status">未找到预装的 Xray。</p>{{end}}
@@ -113,6 +139,22 @@
         <table aria-label="普通入站">
           <thead><tr><th scope="col">名称</th><th scope="col">监听地址</th><th scope="col">协议</th><th scope="col">状态</th><th scope="col">操作</th></tr></thead>
           <tbody>
+          {{range .Config.HY2}}
+          <tr>
+            <th scope="row"><button type="button" class="entry-name" data-open-dialog="hy2-editor-{{.ID}}">HY2 · {{.Port}}</button></th>
+            <td>{{.Listen}}:{{.Port}}<small class="listener-dns">{{.ServerName}}</small></td>
+            <td>HY2 / QUIC</td>
+            <td>{{if .Enabled}}{{if index $.HY2Up .ID}}{{template "inbound-status" "在线"}}{{else}}{{template "inbound-status" "未运行"}}{{end}}{{else}}{{template "inbound-status" "已关闭"}}{{end}}</td>
+            <td><form method="post" action="/" class="entry-controls">
+              {{template "fields" $}}
+              <input type="hidden" name="hy2-id" value="{{.ID}}">
+              <button type="button" class="quiet" data-open-dialog="hy2-editor-{{.ID}}">编辑</button>
+              <button class="quiet" name="action" value="hy2-{{if .Enabled}}stop{{else}}start{{end}}" role="switch" aria-label="HY2" aria-checked="{{.Enabled}}" data-start>{{if .Enabled}}关闭{{else}}开启{{end}}</button>
+              <button class="danger" name="action" value="hy2-delete" data-confirm-title="删除此 HY2 入站？" data-confirm="保存的入站配置和中转凭据将被移除。">删除</button>
+              <span class="pending" hidden role="status">正在切换…</span>
+            </form></td>
+          </tr>
+          {{end}}
           {{range .Config.VLESS}}
           <tr>
             <th scope="row"><button type="button" class="entry-name" data-open-dialog="ordinary-{{.ID}}">{{.Name}}</button></th>
@@ -124,11 +166,11 @@
               <input type="hidden" name="inbound-id" value="{{.ID}}">
               <button type="button" class="quiet" data-open-dialog="ordinary-{{.ID}}">编辑</button>
               <button class="quiet" name="action" value="vless-{{if .Enabled}}stop{{else}}start{{end}}" role="switch" aria-label="{{.Name}}" aria-checked="{{.Enabled}}" data-start>{{if .Enabled}}关闭{{else}}开启{{end}}</button>
-              <button class="danger" name="action" value="vless-delete" data-confirm="删除此入站？">删除</button>
+              <button class="danger" name="action" value="vless-delete" data-confirm-title="删除此 VLESS 入站？" data-confirm="此入站的现有连接将断开。">删除</button>
               <span class="pending" hidden role="status">正在切换…</span>
             </form></td>
           </tr>
-          {{else}}<tr><td colspan="5">暂无普通入站</td></tr>{{end}}
+          {{else}}{{if not $.Config.HY2}}<tr><td colspan="5">暂无普通入站</td></tr>{{end}}{{end}}
           </tbody>
         </table>
       </div>
@@ -181,7 +223,7 @@
         <div><dt>Peer 数量</dt><dd>{{len .Config.Peers}}</dd></div>
       </dl>
       <section class="card">
-        <label class="wide">落地公钥<input readonly value="{{.Public}}" spellcheck="false" id="wg-public-key"></label>
+        <label class="wide">落地公钥<input type="password" readonly value="{{.Public}}" spellcheck="false" id="wg-public-key"></label>
         <p class="entry-note">{{or .Config.Listen "0.0.0.0"}}:{{.Config.Port}} · {{.Config.Address}} · {{.Config.WAN}}</p>
         <div class="actions">
           <button type="button" data-open-dialog="wg-editor">编辑入口</button>
@@ -189,12 +231,15 @@
           <button type="button" class="quiet copy-value" data-copy-value="{{.Config.Port}}"><span>复制 UDP 端口</span><span class="copy-confirm" aria-hidden="true">✓</span></button>
         </div>
         <dialog class="entry-editor" id="wg-editor" aria-labelledby="wg-editor-title">
-          <h3 id="wg-editor-title">编辑 WireGuard 入口</h3>
+          <div class="editor-heading">
+            <h2 id="wg-editor-title">编辑 WireGuard 入口</h2>
+            <button type="button" class="quiet" data-close-dialog aria-label="关闭">×</button>
+          </div>
         {{if .Config.Enabled}}<p class="entry-note">保存时会短暂重建 WireGuard 入口。</p>{{end}}
         <form data-dialog-form method="post" action="/">
           {{template "fields" .}}
           <div class="fields">
-            <label class="wide">落地公钥<input readonly value="{{.Public}}" spellcheck="false"></label>
+            <label class="wide">落地公钥<input type="password" readonly value="{{.Public}}" spellcheck="false"></label>
             {{template "wg-entry-fields" .}}
           </div>
           <p class="alert" hidden role="alert"></p><div class="actions"><button type="button" class="quiet" data-close-dialog>取消</button><button name="action" value="wg-save">保存</button></div>
@@ -202,7 +247,7 @@
         </dialog>
         <form method="post" action="/" class="actions">
           {{template "fields" .}}
-          <button class="quiet" name="action" value="wg-rotate" data-confirm="立即更换落地公钥？路由器必须同步换用新公钥。">随机生成落地公钥</button>
+          <button class="quiet" name="action" value="wg-rotate" data-confirm-title="更换 WireGuard 落地公钥？" data-confirm="生成后，使用旧公钥的 Exit Local 会断开。请复制新公钥并更新各台 Exit Local，连接才能恢复。" data-confirm-label="生成并更换公钥">随机生成落地公钥</button>
         </form>
       </section>
       <section class="card">
@@ -217,12 +262,15 @@
             <input type="hidden" name="old-key" value="{{.Key}}">
             <button type="button" class="quiet" data-open-dialog="peer-{{$i}}">编辑</button>
             <button class="quiet" name="action" value="wg-peer-{{if .Enabled}}stop{{else}}start{{end}}" role="switch" aria-label="{{.Name}}" aria-checked="{{.Enabled}}" data-start>{{if .Enabled}}关闭{{else}}开启{{end}}</button>
-            <button class="danger" name="action" value="wg-remove" data-confirm="删除此 Peer？已启用的线路会短暂中断。">删除</button>
+            <button class="danger" name="action" value="wg-remove" data-confirm-title="删除此 Peer？" data-confirm="该 Peer 将断开，同一入口上的其他连接也可能短暂重连。">删除</button>
             <span class="pending" hidden role="status">正在切换…</span>
           </form>
         </div>
         <dialog class="entry-editor" id="peer-{{$i}}" aria-labelledby="peer-{{$i}}-title">
-          <h3 id="peer-{{$i}}-title">编辑 Peer</h3>
+          <div class="editor-heading">
+            <h2 id="peer-{{$i}}-title">编辑 Peer</h2>
+            <button type="button" class="quiet" data-close-dialog aria-label="关闭">×</button>
+          </div>
           <form data-dialog-form method="post" action="/">
             {{template "fields" $}}
             <input type="hidden" name="old-key" value="{{.Key}}">
@@ -230,7 +278,7 @@
               <label>中转来源 IPv4<input name="relay" maxlength="15" required value="{{$.Config.RelayFor $peer}}" placeholder="203.0.113.10"></label>
               <label>设备名称<input name="name" maxlength="48" value="{{.Name}}"></label>
               <label>分配的隧道 IPv4<input readonly value="{{.Address}}"></label>
-              <label>设备公钥<input name="key" maxlength="44" required value="{{.Key}}" spellcheck="false"></label>
+              <label>Exit Local 公钥<input name="key" maxlength="44" required value="{{.Key}}" spellcheck="false"></label>
               <label>源 IPv4 CIDR<input name="sources" maxlength="640" value="{{.Sources}}"></label>
             </div>
             {{template "peer-actions" .}}
@@ -239,13 +287,16 @@
         {{end}}
         <button type="button" data-open-dialog="peer-add">添加 Peer</button>
         <dialog class="entry-editor" id="peer-add" aria-labelledby="peer-add-title">
-          <h3 id="peer-add-title">添加 Peer</h3>
+          <div class="editor-heading">
+            <h2 id="peer-add-title">添加 Peer</h2>
+            <button type="button" class="quiet" data-close-dialog aria-label="关闭">×</button>
+          </div>
           <form data-dialog-form method="post" action="/">
             {{template "fields" .}}
             <div class="fields">
               <label>中转来源 IPv4<input name="relay" maxlength="15" required></label>
               <label>设备名称<input name="name" maxlength="48" placeholder="留空自动生成"></label>
-              <label>设备公钥<input name="key" maxlength="44" required spellcheck="false"></label>
+              <label>Exit Local 公钥<input name="key" maxlength="44" required spellcheck="false"></label>
               <label>源 IPv4 CIDR<input name="sources" maxlength="640"><small>每个地址填写 /32，多项以空格分隔，例如192.168.50.10/32。</small></label>
             </div>
             {{template "peer-actions" .}}
@@ -254,6 +305,17 @@
       </section>
     </section>
     {{end}}
+    <dialog class="entry-editor confirmation" id="action-confirm" aria-labelledby="action-confirm-title" aria-describedby="action-confirm-note">
+      <div class="editor-heading">
+        <h2 id="action-confirm-title"></h2>
+        <button type="button" class="quiet" data-close-dialog aria-label="关闭">×</button>
+      </div>
+      <p class="alert warning" id="action-confirm-note"></p>
+      <div class="actions">
+        <button type="button" class="quiet" data-close-dialog autofocus>取消</button>
+        <button type="button" class="danger" data-confirm-action>确认</button>
+      </div>
+    </dialog>
   </main>
   {{else}}
   <main class="login">

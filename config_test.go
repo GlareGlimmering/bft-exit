@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -118,6 +119,29 @@ func TestManagementSession(t *testing.T) {
 	cookie := signedIn.Result().Cookies()[0]
 	if !cookie.HttpOnly || !cookie.Secure || cookie.SameSite != http.SameSiteStrictMode {
 		t.Fatal("insecure session cookie")
+	}
+	relayKey := strings.Repeat("a", 64)
+	p.config.HY2 = []hy2Config{{ID: legacyHY2ID, Users: map[string]string{"relay-test": relayKey}}}
+	req = httptest.NewRequest(http.MethodGet, "https://exit.example.com/?tab=ordinary", nil)
+	req.AddCookie(cookie)
+	w = httptest.NewRecorder()
+	p.ServeHTTP(w, req)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `data-copy-relay="relay-test"`) ||
+		strings.Contains(w.Body.String(), relayKey) {
+		t.Fatal("saved credential must render a copy control without the key")
+	}
+
+	copyForm := url.Values{"action": {"hy2-copy-credential"}, "hy2-relay-name": {"relay-test"}, "hy2-id": {legacyHY2ID}, "revision": {strconv.FormatUint(p.revision, 10)}}
+	if got := post("/", "https://exit.example.com", copyForm, cookie); got.Code != http.StatusForbidden {
+		t.Fatalf("copy without a form token returned %d", got.Code)
+	}
+	copyForm.Set("csrf", p.sign("csrf", cookie.Value))
+	if got := post("/", "https://other.example.com", copyForm, cookie); got.Code != http.StatusForbidden {
+		t.Fatalf("cross-origin copy returned %d", got.Code)
+	}
+	if got := post("/", "https://exit.example.com", copyForm, cookie); got.Code != http.StatusOK ||
+		got.Body.String() != "relay-test:"+relayKey || got.Header().Get("Cache-Control") != "no-store" {
+		t.Fatal("copy must return the requested credential in an uncached response")
 	}
 	logout := url.Values{"action": {"logout"}}
 	if got := post("/", "https://exit.example.com", logout, cookie); got.Code != http.StatusForbidden {
