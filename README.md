@@ -16,16 +16,16 @@ BFT Local selects the devices under test. The BFT relay carries their traffic to
 
 ## Installation
 
-On a dedicated Ubuntu 24.04 test host, run the installer from the v1.0.1-rc.5 checkout. It installs Go 1.24 and the host tools, builds for the host architecture, and initializes and starts the panel. VLESS listeners require Xray on the system PATH.
+On a dedicated Ubuntu 24.04 test host, run the installer from the v1.0.1 checkout. It installs Go 1.24 and the host tools, builds for the host architecture, and initializes and starts the panel. VLESS listeners require Xray on the system PATH.
 
 ```sh
 sudo apt-get update &&
 sudo apt-get install -y git &&
-git clone -b v1.0.1-rc.5 https://github.com/GlareGlimmering/bft-exit.git &&
+git clone -b v1.0.1 https://github.com/GlareGlimmering/bft-exit.git &&
 sudo sh bft-exit/install.sh
 ```
 
-If you already have a checkout, fetch and switch to the v1.0.1-rc.5 tag before running `install.sh`. Pass `--with-hy2` to install the SHA-256-verified Core v1.3.0 dependency on Linux AMD64 or ARM64. The ARM64 asset is built from the [same pinned Core source](https://github.com/GlareGlimmering/better-fingerprint-transmission/tree/c14928857925dc4ea3fa98de19cfa3bd2c5e7e94/kernel).
+If you already have a checkout, fetch and switch to the v1.0.1 tag before running `install.sh`. Pass `--with-hy2` to install the SHA-256-verified Core v1.3.0 dependency on Linux AMD64 or ARM64. The ARM64 asset is built from the [same pinned Core source](https://github.com/GlareGlimmering/better-fingerprint-transmission/tree/c14928857925dc4ea3fa98de19cfa3bd2c5e7e94/kernel).
 
 Read the management key on the test host with `sudo cat /var/lib/bft-exit/admin.key`. On your workstation, run `ssh -N -L 127.0.0.1:8000:127.0.0.1:8000 <ssh-host>`, then open `http://127.0.0.1:8000` and sign in. You can also publish the loopback service through a Cloudflare Tunnel protected by Cloudflare Access. Preserve the original HTTP Host header.
 
@@ -37,12 +37,12 @@ The panel defaults to English. Open the Translate menu in the header to switch t
 
 **Ordinary inbound.** Upload a shared PEM certificate chain and private key in **Certificate Management**, or upload a dedicated pair when adding a listener. Enter a name, listening IPv4 address, TCP port, and relay source IPv4 address. Select the certificate and save. Configure the relay with the matching endpoint, UUID, and TLS server name, and trust the issuing CA. Use VLESS TCP (RAW) with TLS and leave Flow empty.
 
-### HY2 relay pilot
+### HY2 inbound
 
 1. Run `sudo sh bft-exit/install.sh --with-hy2`. On the **Ordinary listener** page, select **Add listener → HY2**. Choose an unused UDP port distinct from all other HY2 listeners and WireGuard and enter the IPv4 bound on this host. If the provider maps a public IP to a private address, use the local address or `0.0.0.0` to listen and give the relay the public address.
 2. Enter the relay source IPv4 addresses. Select **Generate relay credentials**, then **Add credential** to stage the identity and its masked 256-bit key. Save the listener, reopen the editor and select **Copy credential** next to the corresponding identity to copy `username:key`. New credentials append by default. To rotate the full list, stage replacements and select **Replace saved credentials when saving**.
 3. Upload the private-CA-signed server certificate chain and its private key. Enter the certificate's DNS name, save, and enable the listener. The existing nftables input jump must precede broader port allowances. Check the configured UDP listener and the provider firewall. The panel's online indicator checks the local service and UDP socket.
-4. Give the relay operator the exit address, UDP port, certificate DNS name, CA public PEM, and its own username and key. Keep the server private key on Exit and send the relay key privately. Configure the relay's TCP and UDP echo probes with reachable test hosts outside the private and reserved networks blocked by the listener. Confirm both probes before binding one test account. Keep the VLESS outbound available for manual rollback. See the [relay pilot instructions](https://github.com/GlareGlimmering/better-fingerprint-transmission/blob/6d51fa0b3f215014e7a2f2997d375f682f546768/docs/OPERATIONS.md#second-hop-hy2-pilot).
+4. Give the relay operator the exit address, UDP port, certificate DNS name, CA public PEM, and its own username and key. Keep the server private key on Exit and send the relay key privately. Bind a test account on the relay and verify real TCP and UDP traffic through the new listener.
 
 **WireGuard inbound.** Enable and persist `net.ipv4.ip_forward=1` on the host. Set the uplink and UDP listener in the panel. Add a peer with the relay source IPv4, device public key, and any device source IPv4 `/32` addresses. The panel assigns a tunnel address and starts WireGuard once the uplink and at least one peer are configured. Add the exit public key to the local endpoint and point the relay's UDP target to the same exit port. Check the handshake and open a new connection from the test device.
 
