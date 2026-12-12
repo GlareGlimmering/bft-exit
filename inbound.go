@@ -199,16 +199,8 @@ func (p *panel) saveWireGuard(r *http.Request, action string) error {
 		if err := validateHY2Layout(next.HY2, next.Port); err != nil {
 			return err
 		}
-		next.Listen = strings.TrimSpace(form.Get("wg-listen"))
-		next.WAN = strings.TrimSpace(form.Get("wan"))
 	}
 	switch action {
-	case "wg-rotate":
-		key, err := ecdh.X25519().GenerateKey(rand.Reader)
-		if err != nil {
-			return err
-		}
-		next.WGKey = base64.StdEncoding.EncodeToString(key.Bytes())
 	case "wg-peer":
 		old := form.Get("old-key")
 		index := -1
@@ -236,7 +228,7 @@ func (p *panel) saveWireGuard(r *http.Request, action string) error {
 			if next.WAN == "" {
 				next.WAN = defaultIPv4Uplink()
 				if next.WAN == "" {
-					return errors.New("无法检测出口网卡，请在「编辑入口」中设置出口网卡后重试")
+					return errors.New("无法检测出口网卡，请先配置服务器的 IPv4 默认路由")
 				}
 			}
 			next.Peers = append(next.Peers, entry)

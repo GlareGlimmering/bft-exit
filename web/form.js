@@ -32,6 +32,106 @@ document.addEventListener('click', event => {
   }
 });
 
+for (const button of document.querySelectorAll('[data-rotate-peer-key]')) {
+  const form = button.form;
+  const key = form.elements.key;
+  const hint = form.querySelector('[data-rotate-peer-hint]');
+  const reset = () => {
+    key.readOnly = true;
+    key.value = key.defaultValue;
+    hint.hidden = true;
+    button.textContent = tr('Rotate key', '更换公钥');
+    button.setAttribute('aria-expanded', 'false');
+  };
+  button.setAttribute('aria-expanded', 'false');
+  button.addEventListener('click', () => {
+    if (!key.readOnly) {
+      reset();
+      return;
+    }
+    key.readOnly = false;
+    key.value = '';
+    hint.hidden = false;
+    button.textContent = tr('Cancel rotation', '取消轮换');
+    button.setAttribute('aria-expanded', 'true');
+    key.focus();
+  });
+  form.closest('dialog').addEventListener('close', reset);
+}
+
+for (const editor of document.querySelectorAll('[data-peer-sources]')) {
+  const saved = editor.querySelector('[name="sources"]');
+  const list = editor.querySelector('[data-source-list]');
+  const input = editor.querySelector('[data-source-input]');
+  const error = editor.querySelector('[data-source-error]');
+  const addresses = new Set(saved.value.split(/\s+/).filter(Boolean));
+
+  function render() {
+    saved.value = [...addresses].join(' ');
+    list.replaceChildren();
+    for (const address of addresses) {
+      const row = document.createElement('div');
+      row.className = 'credential-row';
+      const label = document.createElement('code');
+      label.textContent = address;
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'quiet';
+      remove.textContent = tr('Remove', '移除');
+      remove.setAttribute('aria-label', tr('Remove ', '移除 ') + address);
+      remove.addEventListener('click', () => {
+        addresses.delete(address);
+        render();
+        input.focus();
+      });
+      row.append(label, remove);
+      list.append(row);
+    }
+  }
+
+  function add() {
+    const value = input.value.trim();
+    const match = /^(\d{1,3}(?:\.\d{1,3}){3})(?:\/32)?$/.exec(value);
+    const parts = match?.[1].split('.').map(Number);
+    const isPrivate = parts && (parts[0] === 10 || (parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31) || (parts[0] === 192 && parts[1] === 168));
+    const address = parts && parts.join('.') + '/32';
+    let message = '';
+    if (!isPrivate || parts.some(part => part > 255))
+      message = tr('Enter a private IPv4 address with an optional /32 suffix.', '请输入私有 IPv4 地址，可省略 /32。');
+    else if (addresses.has(address))
+      message = tr('This address is already listed.', '这个地址已添加。');
+    else if (addresses.size >= 32)
+      message = tr('A peer can hold up to 32 device addresses.', '一个 Peer 最多可添加 32 台设备的地址。');
+    error.textContent = message;
+    error.hidden = !message;
+    if (message) {
+      input.focus();
+      return false;
+    }
+    addresses.add(address);
+    input.value = '';
+    render();
+    input.focus();
+    return true;
+  }
+
+  editor.querySelector('[data-add-source]').addEventListener('click', add);
+  input.addEventListener('keydown', event => {
+    if (event.key === 'Enter' && !event.isComposing) {
+      event.preventDefault();
+      if (input.value.trim()) add();
+    }
+  });
+  editor.closest('form').addEventListener('submit', event => {
+    if (!input.value.trim()) return;
+    if (!add()) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+  }, true);
+  render();
+}
+
 function randomHex(size) {
   const bytes = globalThis.crypto.getRandomValues(new Uint8Array(size));
   return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
@@ -59,7 +159,7 @@ for (const relayEditor of document.querySelectorAll('[data-hy2-editor]')) {
     stage.disabled = true;
   };
   const showError = message => {
-    const error = form.querySelector('[role=alert]');
+    const error = form.querySelector('[role=alert]:not([data-source-error])');
     error.textContent = message;
     error.hidden = !message;
   };
@@ -328,6 +428,7 @@ document.addEventListener('submit', async event => {
     confirmation.querySelector('#action-confirm-note').textContent = button.dataset.confirm;
     confirmation.querySelector('[data-confirm-action]').textContent =
       button.dataset.confirmLabel || button.textContent.trim();
+    confirmation.querySelector('[data-confirm-action]').classList.toggle('danger', button.value !== 'setup');
     confirmation.showModal();
     return;
   }
@@ -338,7 +439,7 @@ document.addEventListener('submit', async event => {
   const form = event.target;
   if (!form.hasAttribute('data-dialog-form')) return;
   event.preventDefault();
-  const error = form.querySelector('[role=alert]');
+  const error = form.querySelector('[role=alert]:not([data-source-error])');
   const data = new FormData(form);
   data.append(button.name, button.value);
   const body = form.enctype === 'multipart/form-data' ? data : new URLSearchParams(data);
@@ -365,3 +466,23 @@ document.addEventListener('submit', async event => {
     if (error.textContent) error.hidden = false;
   }
 });
+
+// Refresh only the readiness section. Keep drafts, focus and scroll position.
+async function refreshSetup() {
+  const current = document.querySelector('[data-runtime]');
+  if (!current?.querySelector('[data-preparing]')) return;
+  try {
+    const response = await fetch(location.href, { cache: 'no-store' });
+    const next = new DOMParser().parseFromString(await response.text(), 'text/html').querySelector('[data-runtime]');
+    if (!next) throw new Error();
+    if (!next.querySelector('[data-preparing]')) {
+      current.replaceWith(next);
+      document.querySelector('[data-copy-feedback]').textContent = next.querySelector('[role=alert], .runtime-ok')?.textContent || '';
+      return;
+    }
+  } catch {
+    current.querySelector('[data-preparing]').textContent = tr('Cannot refresh. Retrying…', '刷新失败，正在重试…');
+  }
+  setTimeout(refreshSetup, 3000);
+}
+if (document.querySelector('[data-preparing]')) setTimeout(refreshSetup, 2000);

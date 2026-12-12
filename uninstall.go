@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,10 +19,20 @@ const (
 	unitDirectory    = "/etc/systemd/system/"
 )
 
+func uninstallMode(args []string) (bool, error) {
+	if len(args) == 0 || (len(args) == 1 && args[0] == "--purge") {
+		return true, nil
+	}
+	if len(args) == 1 && args[0] == "--keep-data" {
+		return false, nil
+	}
+	return false, errors.New("usage: bftexit uninstall [--purge | --keep-data]")
+}
+
 func uninstall(dir string, args []string, input io.Reader, output io.Writer) error {
-	purge := len(args) == 1 && args[0] == "--purge"
-	if len(args) != 0 && !purge {
-		return errors.New("usage: bftexit uninstall [--purge]")
+	purge, err := uninstallMode(args)
+	if err != nil {
+		return err
 	}
 	if dir != defaultStateDir {
 		return errors.New("uninstall only supports the standard installation")
@@ -44,7 +55,7 @@ func uninstall(dir string, args []string, input io.Reader, output io.Writer) err
 		fmt.Fprintln(output, "Uninstall cancelled.")
 		return answer.Err()
 	}
-	for _, unit := range []string{panelUnit, vlessUnit, hy2Unit} {
+	for _, unit := range []string{panelUnit, setupUnit, vlessUnit, hy2Unit} {
 		if _, err := os.Lstat(unitDirectory + unit); errors.Is(err, os.ErrNotExist) {
 			continue
 		} else if err != nil {
@@ -54,11 +65,11 @@ func uninstall(dir string, args []string, input io.Reader, output io.Writer) err
 		if unit == panelUnit {
 			args = []string{"disable", "--now", unit}
 		}
-		if _, err := run("systemctl", "", args...); err != nil {
+		if err := systemctl(args...); err != nil {
 			return err
 		}
 	}
-	if _, err := run("systemctl", "", "stop", "bft-exit-hy2@*.service"); err != nil {
+	if err := systemctl("stop", "bft-exit-hy2@*.service"); err != nil {
 		return err
 	}
 	if err := (network{}).apply(configuration{}); err != nil {
@@ -67,12 +78,17 @@ func uninstall(dir string, args []string, input io.Reader, output io.Writer) err
 	if err := clearManagedHostRules(); err != nil {
 		return err
 	}
-	for _, unit := range []string{panelUnit, vlessUnit, hy2Unit, "bft-exit-hy2@.service"} {
+	for _, unit := range []string{panelUnit, setupUnit, vlessUnit, hy2Unit, "bft-exit-hy2@.service"} {
 		if err := removeInstalledFile(unitDirectory + unit); err != nil {
 			return err
 		}
 	}
-	if _, err := run("systemctl", "", "daemon-reload"); err != nil {
+	if purge {
+		if err := removeLegacyPublicIP(unitDirectory + panelUnit + ".d"); err != nil {
+			return err
+		}
+	}
+	if err := systemctl("daemon-reload"); err != nil {
 		return err
 	}
 	for _, name := range []string{"hy2.json", "hy2.crt", "hy2.key"} {
@@ -111,11 +127,56 @@ func uninstall(dir string, args []string, input io.Reader, output io.Writer) err
 	if err := removeInstalledFile(panelBinary); err != nil {
 		return err
 	}
+	if err := removeInstalledFile(privateXray); err != nil {
+		return err
+	}
+	if entries, err := os.ReadDir(filepath.Dir(privateXray)); err == nil && len(entries) == 0 {
+		_ = os.Remove(filepath.Dir(privateXray))
+	}
+	if data, err := os.ReadFile(forwardingFile); err == nil && string(data) == forwardingSetting {
+		if err := removeInstalledFile(forwardingFile); err != nil {
+			return err
+		}
+	}
 	if err := removeInstalledFile(hy2Core); err != nil {
 		return err
 	}
 	fmt.Fprintln(output, "BFT Exit uninstalled.")
 	return nil
+}
+
+func removeLegacyPublicIP(dir string) error {
+	path := filepath.Join(dir, "90-public-ip.conf")
+	info, err := os.Lstat(dir)
+	if errors.Is(err, os.ErrNotExist) || (err == nil && !info.IsDir()) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	info, err = os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) || (err == nil && !info.Mode().IsRegular()) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	value, ok := strings.CutPrefix(strings.TrimSpace(string(data)), "[Service]\nEnvironment=BFT_EXIT_PUBLIC_IPV4=")
+	if ip, err := netip.ParseAddr(value); !ok || err != nil || !ip.Is4() {
+		return nil
+	}
+	if err := os.Remove(path); err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) > 0 {
+		return err
+	}
+	return os.Remove(dir)
 }
 
 func removeInstalledFile(path string) error {

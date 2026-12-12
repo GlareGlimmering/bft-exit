@@ -229,10 +229,10 @@ func TestOrdinaryListenerMigrationAndRowOperations(t *testing.T) {
 	p.config.Relay = "203.0.113.25"
 	w = httptest.NewRecorder()
 	p.render(w, httptest.NewRequest(http.MethodGet, "/?lang=zh-CN", nil), http.StatusOK, p.page("test-session", "wireguard", ""))
-	if strings.Contains(w.Body.String(), p.config.Relay) || !strings.Contains(w.Body.String(), "例如192.168.50.10/32") {
+	if strings.Contains(w.Body.String(), p.config.Relay) || !strings.Contains(w.Body.String(), `placeholder="192.168.50.10/32"`) {
 		t.Fatal("the add-peer form prefilled the relay or omitted the source example")
 	}
-	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `id="wireguard"`) || !strings.Contains(w.Body.String(), "复制公钥") || strings.Contains(w.Body.String(), "wg-stop") || strings.Contains(w.Body.String(), secondID) {
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `id="wireguard"`) || !strings.Contains(w.Body.String(), "部署参数") || strings.Contains(w.Body.String(), ">复制公钥<") || strings.Contains(w.Body.String(), "wg-stop") || strings.Contains(w.Body.String(), secondID) {
 		t.Fatal("WireGuard navigation did not isolate the sections")
 	}
 	if err := p.changeVLESS(secondID, "vless-delete"); err != nil {

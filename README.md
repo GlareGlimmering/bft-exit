@@ -14,15 +14,16 @@ BFT Local selects the devices under test. The BFT relay carries their traffic to
 - Integrate with the host's nftables rules to allow traffic from designated relay addresses and automatically restore managed WireGuard forwarding and NAT rules.
 - Access the management panel on a loopback address. When configured, the signed-in header shows a masked public IPv4 address that can be copied in full.
 
-## Installation
+## Installation or upgrade
 
-On a dedicated Ubuntu 24.04 test host, run the installer from the v1.0.1 checkout. It installs Go 1.24 and the host tools, builds for the host architecture, and initializes and starts the panel. VLESS listeners require Xray on the system PATH.
+On a dedicated Ubuntu 24.04 test host, run the installer from the [v1.0.2-rc.1 prerelease](https://github.com/GlareGlimmering/bft-exit/releases/tag/v1.0.2-rc.1). For an existing installation, use a new temporary checkout of the same tag. The installer reuses existing settings, peers, keys, and certificates. It installs Go 1.24 and the host tools, builds for the host architecture, and initializes and starts the panel. VLESS listeners require Xray on the system PATH.
 
 ```sh
 sudo apt-get update &&
 sudo apt-get install -y git &&
-git clone -b v1.0.1 https://github.com/GlareGlimmering/bft-exit.git &&
-sudo sh bft-exit/install.sh
+work=$(mktemp -d) &&
+git clone --depth 1 --branch v1.0.2-rc.1 https://github.com/GlareGlimmering/bft-exit.git "$work/bft-exit" &&
+sudo sh "$work/bft-exit/install.sh"
 ```
 
 If you already have a checkout, fetch and switch to the v1.0.1 tag before running `install.sh`. Pass `--with-hy2` to install the SHA-256-verified Core v1.3.0 dependency on Linux AMD64 or ARM64. The ARM64 asset is built from the [same pinned Core source](https://github.com/GlareGlimmering/better-fingerprint-transmission/tree/c14928857925dc4ea3fa98de19cfa3bd2c5e7e94/kernel).
@@ -32,6 +33,10 @@ Read the management key on the test host with `sudo cat /var/lib/bft-exit/admin.
 On a new host, the installer can create the host firewall integration described below. Configure any provider firewall separately for the protocols and ports in use.
 
 ## Setup
+
+Under **Service readiness**, select **Set up services** if any component is missing. Confirm to install missing Xray and HY2 Core binaries from pinned releases and persist IPv4 forwarding. The server verifies SHA-256 before installing each binary. Existing system Xray installations take precedence over a new download. The setup task uses the WireGuard tools and nftables integration from installation. It does not create listeners or change provider port mappings.
+
+**Ready** means the component is available. **Idle** means no listener is enabled. HY2 checks the service and UDP socket for each enabled listener. Test public reachability separately from the relay. On a NAT host, use the provider's external UDP port on the relay and the mapped internal port on Exit.
 
 The panel defaults to English. Open the Translate menu in the header to switch to Simplified Chinese.
 
@@ -44,7 +49,14 @@ The panel defaults to English. Open the Translate menu in the header to switch t
 3. Upload the private-CA-signed server certificate chain and its private key. Enter the certificate's DNS name, save, and enable the listener. The existing nftables input jump must precede broader port allowances. Check the configured UDP listener and the provider firewall. The panel's online indicator checks the local service and UDP socket.
 4. Give the relay operator the exit address, UDP port, certificate DNS name, CA public PEM, and its own username and key. Keep the server private key on Exit and send the relay key privately. Bind a test account on the relay and verify real TCP and UDP traffic through the new listener.
 
-**WireGuard inbound.** Enable and persist `net.ipv4.ip_forward=1` on the host. Set the uplink and UDP listener in the panel. Add a peer with the relay source IPv4, device public key, and any device source IPv4 `/32` addresses. The panel assigns a tunnel address and starts WireGuard once the uplink and at least one peer are configured. Add the exit public key to the local endpoint and point the relay's UDP target to the same exit port. Check the handshake and open a new connection from the test device.
+### BFT inbound
+
+1. Open **BFT** and use **Edit listener** to set the internal UDP port.
+2. Open **Add peer**. Enter the relay's source IPv4, the **Local public key** copied from BFT Local, and the device source IPv4 addresses as `/32` entries. Save to assign the peer a tunnel IPv4.
+3. In **Setup parameters**, copy the relay target and configure a BFT route on the relay. On a NAT host, use the actual public UDP mapping and a DDNS hostname if the public address changes.
+4. Click **Copy local setup** and paste the complete value into **BFT Local → Add rule → BFT Exit setup**. Check for a handshake and open a new TCP and UDP connection from the test device.
+
+Click a peer row to edit its settings. Use **Rotate key** to replace the peer's stored public key after rotating the key on Local. Peer enable, disable, and delete controls are in the editor footer.
 
 To show the exit's public IPv4 in the header, set `BFT_EXIT_PUBLIC_IPV4` in `/etc/default/bft-exit` and restart the panel. On a host behind provider NAT, use the public address assigned by the provider.
 
@@ -67,9 +79,19 @@ Add `jump bft_exit_input` and `jump bft_exit_forward` in the corresponding `inpu
 
 BFT Exit manages the contents of the two dedicated chains and the `inet bft_exit` table. Editing the WireGuard listener or a peer can briefly interrupt active connections. Keep backups of `/var/lib/bft-exit` private because they contain management credentials and private keys.
 
-## Uninstall
+## Service management
 
-Run `sudo bftexit uninstall` and type `UNINSTALL` to remove the services, program, and managed network rules while keeping settings and keys. For a clean installation test, use `sudo bftexit uninstall --purge` instead and type `PURGE` to delete settings, keys, and certificates as well. Back up any data you want to reuse before purging.
+These commands require the CLI from this checkout. The original v1.0.1 installer predates the new commands. Run `sudo sh install.sh` once from this checkout to install them.
+
+| Command | Effect |
+| --- | --- |
+| `sudo bftexit start` | Start the panel and restore enabled listeners and peers from saved settings. |
+| `sudo bftexit end` | Stop the panel, listeners and managed network path. The alias `stop` works too. Boot enablement stays unchanged. |
+| `sudo bftexit update` | Build the latest compatible stable Git tag with Git and Go. Replace the panel and systemd units. An active panel briefly restarts. A stopped panel stays stopped. |
+| `sudo bftexit uninstall` | Type `PURGE` to permanently remove the panel, services, dedicated HY2 Core, managed network rules, settings, keys and certificates. The existing `--purge` spelling also works. |
+| `sudo bftexit uninstall --keep-data` | Type `UNINSTALL` to remove the program and services while retaining settings and keys for reinstall. |
+
+Updates leave the separate HY2 Core and Xray installations unchanged. If activation or the loopback HTTP check fails, the updater restores the previous executable and units. Back up your data before upgrading or purging.
 
 The command leaves nftables and shared dependencies installed. It empties the two BFT Exit integration chains and keeps their definitions and jumps available for reinstall.
 

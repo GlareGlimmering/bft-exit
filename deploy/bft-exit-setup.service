@@ -1,0 +1,17 @@
+[Unit]
+Description=Prepare BFT Exit runtimes
+After=network-online.target
+PartOf=bft-exit.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/bft-exit prepare-runtimes
+TimeoutStartSec=6min
+Environment=PATH=/usr/local/lib/bft-exit:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+NoNewPrivileges=yes
+ProtectHome=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=/usr/local/bin /usr/local/lib /etc/sysctl.d /proc/sys/net/ipv4/ip_forward
+CapabilityBoundingSet=CAP_NET_ADMIN
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK

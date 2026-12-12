@@ -18,7 +18,6 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -78,7 +77,9 @@ type model struct {
 	HY2Forms       []hy2Config
 	HY2Error       string
 	VLESSUp        bool
-	Xray           bool
+	Services       []runtimeStatus
+	NeedsSetup     bool
+	SetupState     string
 	VLESSError     string
 	Revision       uint64
 	CandidateUUID  string
@@ -91,7 +92,9 @@ type model struct {
 func main() {
 	flag.Usage = func() {
 		fmt.Fprintln(flag.CommandLine.Output(), "Usage: bftexit [-state-dir DIR] [-listen 127.0.0.1:8000] {init|serve|down}")
-		fmt.Fprintln(flag.CommandLine.Output(), "       bftexit uninstall [--purge]")
+		fmt.Fprintln(flag.CommandLine.Output(), "       bftexit start | end | stop")
+		fmt.Fprintln(flag.CommandLine.Output(), "       bftexit update                     latest stable panel and units")
+		fmt.Fprintln(flag.CommandLine.Output(), "       bftexit uninstall [--purge | --keep-data]  deletes data by default")
 	}
 	dir := flag.String("state-dir", defaultStateDir, "configuration and key directory")
 	address := flag.String("listen", "127.0.0.1:8000", "loopback HTTP listener")
@@ -107,9 +110,13 @@ func start(dir, address string, args []string) error {
 	}
 	if len(args) != 1 {
 		flag.Usage()
-		return errors.New("choose init, serve, down or uninstall")
+		return errors.New("choose one command")
 	}
 	switch args[0] {
+	case "start", "end", "stop", "update":
+		return manage(dir, args[0])
+	case "prepare-runtimes":
+		return prepareRuntimes()
 	case "init":
 		return initState(dir)
 	case "down":
@@ -387,7 +394,7 @@ func (p *panel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer p.mu.Unlock()
 	action := r.PostForm.Get("action")
 	tab := "ordinary"
-	if strings.HasPrefix(action, "wg-") {
+	if strings.HasPrefix(action, "wg-") || (action == "setup" && r.PostForm.Get("tab") == "wireguard") {
 		tab = "wireguard"
 	}
 	renderError := func(code int, message string) {
@@ -400,6 +407,16 @@ func (p *panel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var err error
 	status := "saved"
 	switch action {
+	case "setup":
+		if p.stateDir != defaultStateDir {
+			renderError(http.StatusForbidden, "Standard installation required.")
+			return
+		}
+		if _, err = run("systemctl", "", "start", "--no-block", setupUnit); err != nil {
+			renderError(http.StatusServiceUnavailable, "Could not start setup. Check bft-exit-setup.service.")
+			return
+		}
+		status = "setup"
 	case "hy2-copy-credential":
 		p.copyHY2Credential(w, r.PostForm.Get("hy2-id"), r.PostForm.Get("hy2-relay-name"))
 		return
@@ -412,7 +429,7 @@ func (p *panel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "vless-delete", "vless-start", "vless-stop":
 		status = action
 		err = p.changeVLESS(r.PostForm.Get("inbound-id"), action)
-	case "wg-save", "wg-peer", "wg-remove", "wg-rotate":
+	case "wg-save", "wg-peer", "wg-remove":
 		err = p.saveWireGuard(r, action)
 	case "wg-peer-start", "wg-peer-stop":
 		status = action
@@ -437,20 +454,14 @@ func (p *panel) page(session, tab, message string) model {
 		prefix, _, _ := strings.Cut(data.PublicIPv4, ".")
 		data.MaskedIPv4 = prefix + ".×.×.×"
 	}
+	p.runtimes(&data)
 	if tab == "wireguard" {
-		data.Health = readHealth(p.config)
 		if data.Config.WAN == "" {
 			data.Config.WAN = defaultIPv4Uplink()
 		}
 		return data
 	}
 	candidate := newUUID()
-	_, xrayErr := exec.LookPath("xray")
-	vlessUp := false
-	if slices.ContainsFunc(p.config.VLESS, func(entry vlessConfig) bool { return entry.Enabled }) {
-		_, err := run("systemctl", "", "is-active", "--quiet", vlessUnit)
-		vlessUp = err == nil
-	}
 	used := make(map[int]bool)
 	for _, entry := range data.Config.VLESS {
 		used[entry.Port] = true
@@ -462,11 +473,7 @@ func (p *panel) page(session, tab, message string) model {
 	data.InboundForms = append(slices.Clone(data.Config.VLESS), vlessConfig{Port: port})
 	data.HY2Error = p.hy2Err
 	data.HY2Forms = append(slices.Clone(p.config.HY2), hy2Config{Listen: "0.0.0.0"})
-	data.HY2Up = make(map[string]bool, len(p.config.HY2))
-	for _, entry := range p.config.HY2 {
-		data.HY2Up[entry.ID] = entry.Enabled && !p.hy2FirewallBlocked && hy2Listening(&entry)
-	}
-	data.VLESSUp, data.Xray, data.VLESSError = vlessUp, xrayErr == nil, p.vlessErr
+	data.VLESSError = p.vlessErr
 	data.CandidateUUID, data.UUIDProof = candidate, p.uuidProof(candidate)
 	return data
 }

@@ -20,7 +20,7 @@ func TestConfigValidation(t *testing.T) {
 	key := base64.StdEncoding.EncodeToString(private.PublicKey().Bytes())
 	valid := configuration{
 		Port: 51820, Address: "10.77.0.1/30", WAN: "eth0", Relay: "203.0.113.10", Enabled: true,
-		Peers: []peer{{Name: "test device", Key: key, Address: "10.77.0.2", Sources: "192.168.50.10/32"}},
+		Peers: []peer{{Name: "test device", Key: key, Address: "10.77.0.2", Sources: "192.168.50.10/32 192.168.50.11/32"}},
 	}
 	if err := validate(valid, "own"); err != nil {
 		t.Fatal(err)
@@ -34,6 +34,7 @@ func TestConfigValidation(t *testing.T) {
 		{"broadcast peer", func(c *configuration) { c.Peers[0].Address = "10.77.0.3" }},
 		{"public source", func(c *configuration) { c.Peers[0].Sources = "203.0.113.10/32" }},
 		{"duplicate peer", func(c *configuration) { c.Peers = append(c.Peers, c.Peers[0]) }},
+		{"duplicate source", func(c *configuration) { c.Peers[0].Sources = "192.168.50.10/32 192.168.50.10/32" }},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			c := valid
@@ -117,6 +118,24 @@ func TestManagementSession(t *testing.T) {
 		t.Fatalf("sign-in returned %d", signedIn.Code)
 	}
 	cookie := signedIn.Result().Cookies()[0]
+	setup := url.Values{"action": {"setup"}, "revision": {"1"}}
+	if got := post("/", "https://exit.example.com", setup, cookie); got.Code != http.StatusForbidden {
+		t.Fatal("setup accepted a missing CSRF token")
+	}
+	setup.Set("csrf", p.sign("csrf", cookie.Value))
+	if got := post("/", "https://other.example.com", setup, cookie); got.Code != http.StatusForbidden {
+		t.Fatal("setup accepted a foreign origin")
+	}
+	for _, lang := range []string{"en", "zh-CN"} {
+		page := httptest.NewRecorder()
+		r := httptest.NewRequest(http.MethodGet, "https://exit.example.com/?tab=wireguard&lang="+lang, nil)
+		r.AddCookie(cookie)
+		p.ServeHTTP(page, r)
+		html := page.Body.String()
+		if strings.Count(html, `class="runtime-card"`) != 3 || strings.Count(html, `class="wide peer-origin"`) != 3 {
+			t.Fatalf("missing readiness cards or peer steps in %s", lang)
+		}
+	}
 	if !cookie.HttpOnly || !cookie.Secure || cookie.SameSite != http.SameSiteStrictMode {
 		t.Fatal("insecure session cookie")
 	}
@@ -150,5 +169,44 @@ func TestManagementSession(t *testing.T) {
 	logout.Set("csrf", p.sign("csrf", cookie.Value))
 	if got := post("/", "https://exit.example.com", logout, cookie); got.Code != http.StatusSeeOther {
 		t.Fatalf("sign-out returned %d", got.Code)
+	}
+}
+
+func TestBFTHandoff(t *testing.T) {
+	p := panel{
+		public:     "exit-public-key",
+		publicIPv4: "203.0.113.20",
+		config: configuration{Port: 40465, Peers: []peer{{
+			Name: "Router", Address: "10.77.0.2", Key: "local-public-key", Sources: "192.168.50.10/32 192.168.50.11/32",
+		}}},
+	}
+	render := func() string {
+		t.Helper()
+		w := httptest.NewRecorder()
+		p.render(w, httptest.NewRequest(http.MethodGet, "/?tab=wireguard&lang=en", nil), http.StatusOK, p.page("test-session", "wireguard", ""))
+		if w.Code != http.StatusOK {
+			t.Fatalf("BFT page status = %d", w.Code)
+		}
+		return w.Body.String()
+	}
+	page := render()
+	for _, expected := range []string{
+		"Setup parameters", "Copy relay target", "Copy local setup", "Local public key",
+		"203.0.113.20:40465", "exit-public-key:10.77.0.2", "<code>192.168.50.10/32</code>",
+		"type=\"password\" name=\"key\"", "data-rotate-peer-key",
+	} {
+		if !strings.Contains(page, expected) {
+			t.Fatalf("BFT page missing %q", expected)
+		}
+	}
+	for _, obsolete := range []string{"WireGuard", "Rotate exit public key", "name=\"wg-listen\"", "name=\"wan\""} {
+		if strings.Contains(page, obsolete) {
+			t.Fatalf("BFT page includes old listener control %q", obsolete)
+		}
+	}
+	p.publicIPv4 = ""
+	page = render()
+	if !strings.Contains(page, "DDNS hostname") || !strings.Contains(page, "data-copy-value=\"40465\"") {
+		t.Fatal("BFT page missing the DDNS fallback")
 	}
 }

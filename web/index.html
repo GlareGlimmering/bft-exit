@@ -1,3 +1,16 @@
+{{define "peer-sources"}}
+<fieldset class="wide relay-credentials" data-peer-sources>
+  <legend>源 IPv4 CIDR</legend>
+  <input type="hidden" name="sources" value="{{.}}">
+  <div class="credential-list" data-source-list></div>
+  <div class="credential-actions peer-input-action">
+    <label>设备 IPv4<input data-source-input maxlength="18" placeholder="192.168.50.10/32" spellcheck="false"></label>
+    <button type="button" class="quiet" data-add-source>添加地址</button>
+  </div>
+  <small>同一路由器下的设备使用同一个 Peer，每台设备添加一个 /32 地址。</small>
+  <p class="alert error" data-source-error role="alert" hidden></p>
+</fieldset>
+{{end}}
 <!doctype html>
 <html lang="{{.Language}}">
 <head>
@@ -34,11 +47,63 @@
   {{if .Auth}}
   <nav class="shell top-nav" aria-label="入站类型">
     <a href="/?tab=ordinary" {{if eq .Tab "ordinary"}}aria-current="page"{{end}}>普通入站</a>
-    <a href="/?tab=wireguard" {{if eq .Tab "wireguard"}}aria-current="page"{{end}}>WireGuard 入站</a>
+    <a href="/?tab=wireguard" {{if eq .Tab "wireguard"}}aria-current="page"{{end}}>BFT 入站</a>
   </nav>
   <main class="shell">
+    <section class="runtime" data-runtime aria-labelledby="runtime-title">
+      <div class="runtime-head">
+        <h2 id="runtime-title">服务环境</h2>
+        <form method="post" action="/">
+          {{template "fields" .}}<input type="hidden" name="tab" value="{{.Tab}}">
+          {{if eq .SetupState "activating"}}
+          <span class="setup-busy" role="status" data-preparing>正在准备组件…</span>
+          {{else if .NeedsSetup}}
+          <button name="action" value="setup" data-confirm-title="部署服务组件？" data-confirm="下载并校验缺失的 Xray 和 HY2 Core，启用宿主机 IPv4 转发。不会创建入站或修改现有账号。">一键部署</button>
+          {{else}}<span class="runtime-ok">组件已就绪</span>{{end}}
+        </form>
+      </div>
+      <div class="runtime-grid">
+        {{range .Services}}
+        <article class="runtime-card">
+          <div><strong>{{.Name}}</strong><small>{{.Protocol}}</small></div>
+          <div><span class="runtime-badge {{if .Ready}}ready{{end}}">{{if .Ready}}可用{{else if and (eq .Name "BFT") (not $.Health.Forward)}}转发未启用{{else if eq .Name "BFT"}}需检查环境{{else}}待安装或修复{{end}}</span>
+          {{if and .Running (eq .Running .Enabled)}}<span class="inbound-status is-up">运行中</span>{{else if .Enabled}}<span class="inbound-status is-pending">{{if .Running}}{{.Running}} / {{.Enabled}} 运行中{{else}}未运行{{end}}</span>{{else}}<span class="inbound-status">待启用入站</span>{{end}}</div>
+        </article>
+        {{end}}
+      </div>
+      {{if eq .SetupState "failed"}}<p class="alert" role="alert">部署未完成。检查磁盘空间和下载连接后重试。 <code>journalctl -u bft-exit-setup -n 20</code></p>{{end}}
+      <small class="runtime-note">状态仅反映本机服务。公网连通性须从中转端测试。</small>
+    </section>
+    {{if eq .Tab "wireguard"}}
+    <section class="card handoff" aria-labelledby="handoff-title">
+      <h2 id="handoff-title">部署参数</h2>
+      {{if not .Config.Peers}}<p class="entry-note">添加 Peer 后即可复制部署参数。</p>{{end}}
+      {{range .Config.Peers}}
+      <article class="handoff-peer">
+        <h3>{{.Name}}</h3>
+        <div class="handoff-columns">
+          <div class="handoff-target">
+            <strong>BFT Relay</strong>
+            {{if $.PublicIPv4}}
+            <small>公网 IPv4 和 UDP 端口</small>
+            <button type="button" class="quiet copy-value" data-copy-value="{{$.PublicIPv4}}:{{$.Config.Port}}"><span>复制中转目标</span><span class="copy-confirm" aria-hidden="true">✓</span></button>
+            {{else}}
+            <small>公网 IPv4 未配置。请填写落地机的 DDNS 域名和公网 UDP 端口。</small>
+            <button type="button" class="quiet copy-value" data-copy-value="{{$.Config.Port}}"><span>复制当前 UDP 端口</span><span class="copy-confirm" aria-hidden="true">✓</span></button>
+            {{end}}
+          </div>
+          <div class="handoff-target">
+            <strong>BFT Local</strong>
+            <small>落地公钥和此 Peer 分配的隧道 IPv4</small>
+            {{if $.Public}}<button type="button" class="quiet copy-value" data-copy-value="{{$.Public}}:{{.Address}}"><span>复制本地配置</span><span class="copy-confirm" aria-hidden="true">✓</span></button>{{end}}
+          </div>
+        </div>
+      </article>
+      {{end}}
+    </section>
+    {{end}}
     <div class="heading">
-      <h1>{{if eq .Tab "wireguard"}}WireGuard 入站{{else}}普通入站{{end}}</h1>
+      <h1>{{if eq .Tab "wireguard"}}BFT 入站{{else}}普通入站{{end}}</h1>
       {{if eq .Tab "ordinary"}}
       <div class="entry-controls">
         <button type="button" class="quiet" data-open-dialog="shared-tls">证书管理</button>
@@ -118,7 +183,7 @@
       {{end}}
     </section>
     <section class="region" id="vless">
-      {{if not .Xray}}<p class="alert" role="status">未找到预装的 Xray。</p>{{end}}
+
       {{if .VLESSError}}<p class="alert" role="status">{{.VLESSError}}</p>{{end}}
       <dialog class="entry-editor" id="shared-tls" aria-labelledby="shared-tls-title">
         <div class="editor-heading">
@@ -223,69 +288,66 @@
         <div><dt>Peer 数量</dt><dd>{{len .Config.Peers}}</dd></div>
       </dl>
       <section class="card">
-        <label class="wide">落地公钥<input type="password" readonly value="{{.Public}}" spellcheck="false" id="wg-public-key"></label>
-        <p class="entry-note">{{or .Config.Listen "0.0.0.0"}}:{{.Config.Port}} · {{.Config.Address}} · {{.Config.WAN}}</p>
-        <div class="actions">
-          <button type="button" data-open-dialog="wg-editor">编辑入口</button>
-          <button type="button" class="quiet copy-value" data-copy-value="{{.Public}}"><span>复制公钥</span><span class="copy-confirm" aria-hidden="true">✓</span></button>
-          <button type="button" class="quiet copy-value" data-copy-value="{{.Config.Port}}"><span>复制 UDP 端口</span><span class="copy-confirm" aria-hidden="true">✓</span></button>
-        </div>
+        <button type="button" class="quiet" data-open-dialog="wg-editor">编辑入口</button>
         <dialog class="entry-editor" id="wg-editor" aria-labelledby="wg-editor-title">
           <div class="editor-heading">
-            <h2 id="wg-editor-title">编辑 WireGuard 入口</h2>
+            <h2 id="wg-editor-title">编辑入口</h2>
             <button type="button" class="quiet" data-close-dialog aria-label="关闭">×</button>
           </div>
-        {{if .Config.Enabled}}<p class="entry-note">保存时会短暂重建 WireGuard 入口。</p>{{end}}
-        <form data-dialog-form method="post" action="/">
-          {{template "fields" .}}
-          <div class="fields">
-            <label class="wide">落地公钥<input type="password" readonly value="{{.Public}}" spellcheck="false"></label>
-            {{template "wg-entry-fields" .}}
-          </div>
-          <p class="alert" hidden role="alert"></p><div class="actions"><button type="button" class="quiet" data-close-dialog>取消</button><button name="action" value="wg-save">保存</button></div>
-        </form>
+          <form data-dialog-form method="post" action="/">
+            {{template "fields" .}}
+            <label>监听 UDP 端口<input name="port" type="number" min="1024" max="65535" required value="{{.Config.Port}}"></label>
+            <p class="alert" hidden role="alert"></p>
+            <div class="actions"><button type="button" class="quiet" data-close-dialog>取消</button><button name="action" value="wg-save">保存</button></div>
+          </form>
         </dialog>
-        <form method="post" action="/" class="actions">
-          {{template "fields" .}}
-          <button class="quiet" name="action" value="wg-rotate" data-confirm-title="更换 WireGuard 落地公钥？" data-confirm="生成后，使用旧公钥的 Exit Local 会断开。请复制新公钥并更新各台 Exit Local，连接才能恢复。" data-confirm-label="生成并更换公钥">随机生成落地公钥</button>
-        </form>
       </section>
       <section class="card">
-        <h3>Peer</h3>
-        <p class="entry-note">Peer 共用监听地址和 UDP 端口。在线表示落地监听已加载该 Peer，近期有握手时隐藏时间。</p>
+        <div class="peer-list-heading"><h3>Peer</h3><button type="button" data-open-dialog="peer-add">添加 Peer</button></div>
         {{range $i, $peer := .Config.Peers}}
-        {{$t := index $.Health.Traffic .Key}}
-        <div class="peer-row">
-          <div><strong>{{.Name}}</strong>{{if .Sources}} · {{.Sources}}{{end}} · {{if .Enabled}}{{if and $.Health.Up $t.Handshake}}{{template "inbound-status" "在线"}}{{if $t.LastConnection}} · 最近握手 {{$t.LastConnection}}{{end}}{{else}}{{template "inbound-status" "未运行"}}{{end}}{{else}}{{template "inbound-status" "已关闭"}}{{end}}</div>
-          <form method="post" action="/" class="entry-controls">
-            {{template "fields" $}}
-            <input type="hidden" name="old-key" value="{{.Key}}">
-            <button type="button" class="quiet" data-open-dialog="peer-{{$i}}">编辑</button>
-            <button class="quiet" name="action" value="wg-peer-{{if .Enabled}}stop{{else}}start{{end}}" role="switch" aria-label="{{.Name}}" aria-checked="{{.Enabled}}" data-start>{{if .Enabled}}关闭{{else}}开启{{end}}</button>
-            <button class="danger" name="action" value="wg-remove" data-confirm-title="删除此 Peer？" data-confirm="该 Peer 将断开，同一入口上的其他连接也可能短暂重连。">删除</button>
-            <span class="pending" hidden role="status">正在切换…</span>
-          </form>
-        </div>
+        <button type="button" class="quiet peer-card" data-open-dialog="peer-{{$i}}">
+          <strong>{{.Name}}</strong>
+          <span class="peer-cidrs">{{range .SourceCIDRs}}<code>{{.}}</code>{{else}}<small>暂无设备地址</small>{{end}}</span>
+        </button>
         <dialog class="entry-editor" id="peer-{{$i}}" aria-labelledby="peer-{{$i}}-title">
           <div class="editor-heading">
             <h2 id="peer-{{$i}}-title">编辑 Peer</h2>
             <button type="button" class="quiet" data-close-dialog aria-label="关闭">×</button>
           </div>
-          <form data-dialog-form method="post" action="/">
+          <form data-dialog-form method="post" action="/" id="peer-edit-{{$i}}">
             {{template "fields" $}}
             <input type="hidden" name="old-key" value="{{.Key}}">
             <div class="fields">
-              <label>中转来源 IPv4<input name="relay" maxlength="15" required value="{{$.Config.RelayFor $peer}}" placeholder="203.0.113.10"></label>
+              <div class="wide peer-origin"><strong>BFT Relay</strong><small>填写中转机访问此服务器时使用的公网 IPv4。</small></div>
+              <label class="wide">中转来源 IPv4<input name="relay" maxlength="15" required value="{{$.Config.RelayFor $peer}}" placeholder="203.0.113.10"></label>
+              <div class="wide peer-origin"><strong>BFT Local</strong><small>从 BFT Local 复制公钥，并添加局域网设备地址。</small></div>
               <label>设备名称<input name="name" maxlength="48" value="{{.Name}}"></label>
-              <label>分配的隧道 IPv4<input readonly value="{{.Address}}"></label>
-              <label>Exit Local 公钥<input name="key" maxlength="44" required value="{{.Key}}" spellcheck="false"></label>
-              <label>源 IPv4 CIDR<input name="sources" maxlength="640" value="{{.Sources}}"></label>
+              <div class="wide peer-input-action">
+                <label>Local 公钥<input type="password" name="key" maxlength="44" required readonly value="{{.Key}}" autocomplete="new-password" spellcheck="false"></label>
+                <button type="button" class="quiet" data-rotate-peer-key>更换公钥</button>
+              </div>
+              <small class="wide" data-rotate-peer-hint hidden>先在 BFT Local 轮换密钥，再将新的公钥粘贴到这里。保存后旧公钥失效。</small>
+              {{template "peer-sources" .Sources}}
+              <div class="wide peer-origin"><strong>BFT Exit</strong><small>将此地址填回路由器的隧道 IPv4。</small></div>
+              <label class="wide">分配的隧道 IPv4<input readonly value="{{.Address}}"></label>
             </div>
-            {{template "peer-actions" .}}
+            <p class="alert" hidden role="alert"></p>
           </form>
+          <div class="peer-footer">
+          <form method="post" action="/" class="peer-management">
+            {{template "fields" $}}
+            <input type="hidden" name="old-key" value="{{.Key}}">
+            <button class="quiet" name="action" value="wg-peer-{{if .Enabled}}stop{{else}}start{{end}}" role="switch" aria-label="{{.Name}}" aria-checked="{{.Enabled}}" data-start>{{if .Enabled}}关闭{{else}}开启{{end}}</button>
+            <button class="danger" name="action" value="wg-remove" data-confirm-title="删除此 Peer？" data-confirm="该 Peer 将断开，同一入口上的其他连接也可能短暂重连。">删除</button>
+            <span class="pending" hidden role="status">正在切换…</span>
+          </form>
+          <div class="peer-edit-actions">
+            <button type="button" class="quiet" data-close-dialog>取消</button>
+            <button type="submit" form="peer-edit-{{$i}}" name="action" value="wg-peer">保存</button>
+          </div>
+          </div>
         </dialog>
         {{end}}
-        <button type="button" data-open-dialog="peer-add">添加 Peer</button>
         <dialog class="entry-editor" id="peer-add" aria-labelledby="peer-add-title">
           <div class="editor-heading">
             <h2 id="peer-add-title">添加 Peer</h2>
@@ -294,10 +356,13 @@
           <form data-dialog-form method="post" action="/">
             {{template "fields" .}}
             <div class="fields">
-              <label>中转来源 IPv4<input name="relay" maxlength="15" required></label>
+              <div class="wide peer-origin"><strong>BFT Relay</strong><small>填写中转机访问此服务器时使用的公网 IPv4。</small></div>
+              <label class="wide">中转来源 IPv4<input name="relay" maxlength="15" required></label>
+              <div class="wide peer-origin"><strong>BFT Local</strong><small>从 BFT Local 复制公钥，并添加局域网设备地址。</small></div>
               <label>设备名称<input name="name" maxlength="48" placeholder="留空自动生成"></label>
-              <label>Exit Local 公钥<input name="key" maxlength="44" required spellcheck="false"></label>
-              <label>源 IPv4 CIDR<input name="sources" maxlength="640"><small>每个地址填写 /32，多项以空格分隔，例如192.168.50.10/32。</small></label>
+              <label>Local 公钥<input type="password" name="key" maxlength="44" required autocomplete="new-password" spellcheck="false"></label>
+              {{template "peer-sources" ""}}
+              <div class="wide peer-origin"><strong>BFT Exit</strong><small>保存后自动分配隧道 IPv4。编辑此 Peer 即可查看并填回路由器。</small></div>
             </div>
             {{template "peer-actions" .}}
           </form>
@@ -334,11 +399,6 @@
 </html>
 {{define "fields"}}<input name="csrf" type="hidden" value="{{.CSRF}}"><input name="revision" type="hidden" value="{{.Revision}}">{{end}}
 
-{{define "wg-entry-fields"}}
-            <label>出口网卡<input name="wan" maxlength="15" value="{{.Config.WAN}}" placeholder="eth0"></label>
-            <label>监听 IPv4<input name="wg-listen" value="{{or .Config.Listen "0.0.0.0"}}"><small>由 nftables 按目的 IPv4 限制 WireGuard 入口。</small></label>
-            <label>监听 UDP 端口<input name="port" type="number" min="1024" max="65535" required value="{{.Config.Port}}"></label>
-{{end}}
 {{define "peer-actions"}}
 <p class="alert" hidden role="alert"></p>
 <div class="actions"><button type="button" class="quiet" data-close-dialog>取消</button><button name="action" value="wg-peer">保存</button></div>

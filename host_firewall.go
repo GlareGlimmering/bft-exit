@@ -124,7 +124,7 @@ func (p *panel) reconcileFirewallLocked() {
 			err = p.net.apply(p.config)
 		}
 		if err != nil {
-			issues = append(issues, "WireGuard 防火墙恢复失败："+err.Error())
+			issues = append(issues, "BFT 防火墙恢复失败："+err.Error())
 		}
 	}
 	if err := syncHostFirewall(p.config); err != nil {

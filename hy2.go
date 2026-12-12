@@ -49,7 +49,7 @@ type hy2Config struct {
 func (v *hy2Config) validateNetwork(wgPort int) error {
 	ip, err := netip.ParseAddr(v.Listen)
 	if err != nil || !ip.Is4() || v.Port < 1024 || v.Port > 65535 || v.Port == wgPort {
-		return errors.New("Use an IPv4 address and a UDP port from 1024 to 65535 distinct from the WireGuard port.")
+		return errors.New("Use an IPv4 address and a UDP port from 1024 to 65535 distinct from the BFT port.")
 	}
 	if len(v.Sources) == 0 || len(v.Sources) > 64 {
 		return errors.New("Set 1–64 relay source IPv4 addresses.")
@@ -205,7 +205,7 @@ func validateHY2Layout(entries []hy2Config, wgPort int) error {
 			return errors.New("Invalid or duplicate HY2 listener identity.")
 		}
 		if ports[v.Port] {
-			return errors.New("Each HY2 and WireGuard listener requires a distinct UDP port.")
+			return errors.New("Each HY2 and BFT listener requires a distinct UDP port.")
 		}
 		ids[v.ID], ports[v.Port] = true, true
 	}

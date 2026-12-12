@@ -198,7 +198,7 @@ func updatePeer(next configuration, p peer) error {
 		return err
 	}
 	if !hasLink || !hasTable {
-		return errors.New("WireGuard 入口未就绪，请检查入口状态后重试")
+		return errors.New("BFT 入口未就绪，请检查入口状态后重试")
 	}
 
 	type change struct {

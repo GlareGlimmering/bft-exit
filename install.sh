@@ -59,7 +59,7 @@ if [ "$with_hy2" = true ]; then
 fi
 install -m 0755 "$work/panel" "$target"
 [ -L "$cli" ] || ln -s "$target" "$cli"
-install -m 0644 deploy/bft-exit.service deploy/bft-exit-vless.service deploy/bft-exit-hy2.service deploy/bft-exit-hy2@.service /etc/systemd/system/
+install -m 0644 deploy/bft-exit-setup.service deploy/bft-exit.service deploy/bft-exit-vless.service deploy/bft-exit-hy2.service deploy/bft-exit-hy2@.service /etc/systemd/system/
 "$cli" init
 
 systemctl daemon-reload

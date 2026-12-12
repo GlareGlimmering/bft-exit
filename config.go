@@ -44,6 +44,8 @@ type peer struct {
 
 func (p peer) Enabled() bool { return !p.Disabled }
 
+func (p peer) SourceCIDRs() []string { return strings.Fields(p.Sources) }
+
 func (c configuration) activePeers() []peer {
 	return slices.DeleteFunc(slices.Clone(c.Peers), func(p peer) bool { return p.Disabled })
 }
@@ -79,7 +81,7 @@ func validate(c configuration, ownKey string) error {
 	if c.Listen != "" {
 		addr, err := netip.ParseAddr(c.Listen)
 		if err != nil || !addr.Is4() {
-			return errors.New("WireGuard 监听地址须为 IPv4")
+			return errors.New("BFT 监听地址须为 IPv4")
 		}
 	}
 	tunnel, err := netip.ParsePrefix(c.Address)
@@ -114,8 +116,14 @@ func validate(c configuration, ownKey string) error {
 		key, err := base64.StdEncoding.Strict().DecodeString(p.Key)
 		// ECDH rejects small-order public keys during key agreement. A fixed
 		// validation key here never participates in a tunnel.
-		if err != nil || len(key) != 32 || base64.StdEncoding.EncodeToString(key) != p.Key || keys[p.Key] {
-			return fmt.Errorf("%s：公钥格式无效或已存在", p.Name)
+		if err != nil || len(key) != 32 || base64.StdEncoding.EncodeToString(key) != p.Key {
+			return fmt.Errorf("%s：公钥格式无效", p.Name)
+		}
+		if keys[p.Key] {
+			if p.Key == ownKey {
+				return fmt.Errorf("%s：请填写 BFT Local 的公钥", p.Name)
+			}
+			return fmt.Errorf("%s：该公钥已绑定到一个 Peer，请编辑原 Peer 的源 IPv4 CIDR 添加设备", p.Name)
 		}
 		public, _ := ecdh.X25519().NewPublicKey(key)
 		check, _ := ecdh.X25519().NewPrivateKey(make([]byte, 32))
