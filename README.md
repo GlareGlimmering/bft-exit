@@ -16,17 +16,26 @@ BFT Local selects the devices under test. The BFT relay carries their traffic to
 
 ## Installation or upgrade
 
-On a dedicated Ubuntu 24.04 test host, run the installer from the [v1.0.2-rc.1 prerelease](https://github.com/GlareGlimmering/bft-exit/releases/tag/v1.0.2-rc.1). For an existing installation, use a new temporary checkout of the same tag. The installer reuses existing settings, peers, keys, and certificates. It installs Go 1.24 and the host tools, builds for the host architecture, and initializes and starts the panel. VLESS listeners require Xray on the system PATH.
+Use the prebuilt installer from the [v1.0.2-rc.2 prerelease](https://github.com/GlareGlimmering/bft-exit/releases/tag/v1.0.2-rc.2) on a dedicated systemd-based Debian or Ubuntu host. It reuses existing settings, peers, keys, and certificates. The prebuilt installer skips the Go toolchain and only installs missing runtime tools.
 
 ```sh
-sudo apt-get update &&
-sudo apt-get install -y git &&
+case "$(uname -m)" in
+  x86_64) arch=amd64 ;;
+  aarch64) arch=arm64 ;;
+  *) echo "Unsupported release architecture"; exit 1 ;;
+esac
 work=$(mktemp -d) &&
-git clone --depth 1 --branch v1.0.2-rc.1 https://github.com/GlareGlimmering/bft-exit.git "$work/bft-exit" &&
-sudo sh "$work/bft-exit/install.sh"
+cd "$work" &&
+base=https://github.com/GlareGlimmering/bft-exit/releases/download/v1.0.2-rc.2 &&
+curl -fLSsO "$base/SHA256SUMS" &&
+curl -fLSsO "$base/bft-exit-installer-v1.0.2-rc.2.tar.gz" &&
+curl -fLSsO "$base/bft-exit-linux-$arch" &&
+sha256sum --ignore-missing -c SHA256SUMS &&
+tar -xzf bft-exit-installer-v1.0.2-rc.2.tar.gz &&
+sudo sh ./install.sh --binary "./bft-exit-linux-$arch"
 ```
 
-If you already have a checkout, fetch and switch to the v1.0.1 tag before running `install.sh`. Pass `--with-hy2` to install the SHA-256-verified Core v1.3.0 dependency on Linux AMD64 or ARM64. The ARM64 asset is built from the [same pinned Core source](https://github.com/GlareGlimmering/better-fingerprint-transmission/tree/c14928857925dc4ea3fa98de19cfa3bd2c5e7e94/kernel).
+To build from source, run `sudo sh install.sh` from the tagged source checkout on Ubuntu 24.04 with Go 1.24 available in its package feeds. Add `--with-hy2` to install the SHA-256-verified Core v1.3.0 dependency on AMD64 or ARM64.
 
 Read the management key on the test host with `sudo cat /var/lib/bft-exit/admin.key`. On your workstation, run `ssh -N -L 127.0.0.1:8000:127.0.0.1:8000 <ssh-host>`, then open `http://127.0.0.1:8000` and sign in. You can also publish the loopback service through a Cloudflare Tunnel protected by Cloudflare Access. Preserve the original HTTP Host header.
 

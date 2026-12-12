@@ -2,25 +2,53 @@
 set -eu
 
 [ "$(id -u)" -eq 0 ] || { echo "Run this installer with sudo." >&2; exit 1; }
+usage() {
+    echo "Usage: sudo sh install.sh [--with-hy2] [--binary PATH]" >&2
+    exit 2
+}
 with_hy2=false
-case "$#:${1:-}" in
-    0:) ;;
-    1:--with-hy2) with_hy2=true ;;
-    *) echo "Usage: sudo sh install.sh [--with-hy2]" >&2; exit 2 ;;
-esac
+prebuilt=
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --with-hy2) with_hy2=true; shift ;;
+        --binary)
+            [ "$#" -ge 2 ] && [ -z "$prebuilt" ] && [ -f "$2" ] || usage
+            case "$2" in /*) prebuilt=$2 ;; *) prebuilt=$PWD/$2 ;; esac
+            shift 2
+            ;;
+        *) usage ;;
+    esac
+done
 cd "$(dirname "$0")"
-test -f go.mod
+[ -n "$prebuilt" ] || test -f go.mod
+test -f deploy/bft-exit-setup.service
 test -f deploy/bft-exit.service
 test -f deploy/bft-exit-vless.service
 test -f deploy/bft-exit-hy2.service
 test -f deploy/bft-exit-hy2@.service
 
-apt-get update
-apt-get install -y golang-1.24-go wireguard-tools iproute2 nftables curl
+set --
+command -v wg >/dev/null || set -- "$@" wireguard-tools
+command -v ip >/dev/null || set -- "$@" iproute2
+command -v nft >/dev/null || set -- "$@" nftables
+command -v curl >/dev/null || set -- "$@" curl
+if [ -z "$prebuilt" ] && [ ! -x /usr/lib/go-1.24/bin/go ]; then
+    set -- "$@" golang-1.24-go
+fi
+if [ "$#" -gt 0 ]; then
+    apt-get update
+    apt-get install -y --no-install-recommends "$@"
+fi
 
 work=$(mktemp -d)
 trap 'rm -f -- "$work/panel" "$work/core"; rmdir "$work"' EXIT
-CGO_ENABLED=0 /usr/lib/go-1.24/bin/go build -trimpath -o "$work/panel" .
+if [ -n "$prebuilt" ]; then
+    install -m 0755 "$prebuilt" "$work/panel"
+    "$work/panel" --help >/dev/null 2>&1 ||
+        { echo "The provided binary could not run on this host." >&2; exit 1; }
+else
+    CGO_ENABLED=0 /usr/lib/go-1.24/bin/go build -trimpath -o "$work/panel" .
+fi
 
 if [ "$with_hy2" = true ]; then
     case "$(uname -m)" in
