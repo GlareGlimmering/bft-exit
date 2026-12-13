@@ -63,37 +63,38 @@ type panel struct {
 }
 
 type model struct {
-	Language       string
-	Auth           bool
-	CSRF           string
-	Error          string
-	Public         string
-	PublicIPv4     string
-	MaskedIPv4     string
-	Config         configuration
-	Health         health
-	FirewallStatus string
-	HY2Up          map[string]bool
-	HY2Forms       []hy2Config
-	HY2Error       string
-	VLESSUp        bool
-	Services       []runtimeStatus
-	NeedsSetup     bool
-	SetupState     string
-	VLESSError     string
-	Revision       uint64
-	CandidateUUID  string
-	UUIDProof      string
-	Tab            string
-	InboundForms   []vlessConfig
-	Notice         string
+	Language             string
+	Auth                 bool
+	CSRF                 string
+	Error                string
+	Public               string
+	PublicIPv4           string
+	MaskedIPv4           string
+	Config               configuration
+	Health               health
+	FirewallStatus       string
+	HY2Up                map[string]bool
+	HY2Forms             []hy2Config
+	HY2Error             string
+	VLESSUp              map[string]bool
+	RelayTarget, Version string
+	Services             []runtimeStatus
+	NeedsSetup           bool
+	SetupState           string
+	VLESSError           string
+	Revision             uint64
+	CandidateUUID        string
+	UUIDProof            string
+	Tab                  string
+	InboundForms         []vlessConfig
+	Notice               string
 }
 
 func main() {
 	flag.Usage = func() {
 		fmt.Fprintln(flag.CommandLine.Output(), "Usage: bftexit [-state-dir DIR] [-listen 127.0.0.1:8000] {init|serve|down}")
 		fmt.Fprintln(flag.CommandLine.Output(), "       bftexit start | end | stop")
-		fmt.Fprintln(flag.CommandLine.Output(), "       bftexit update                     latest stable panel and units")
+		fmt.Fprintln(flag.CommandLine.Output(), "       bftexit update [vX.Y.Z | --prerelease] | version | status | doctor")
 		fmt.Fprintln(flag.CommandLine.Output(), "       bftexit uninstall [--purge | --keep-data]  deletes data by default")
 	}
 	dir := flag.String("state-dir", defaultStateDir, "configuration and key directory")
@@ -105,6 +106,16 @@ func main() {
 }
 
 func start(dir, address string, args []string) error {
+	if len(args) == 1 && args[0] == "version" {
+		fmt.Println("BFT Exit", version)
+		return nil
+	}
+	if len(args) == 1 && (args[0] == "status" || args[0] == "doctor") {
+		return diagnose(dir)
+	}
+	if len(args) > 0 && args[0] == "update" {
+		return updatePanel(dir, args[1:])
+	}
 	if len(args) > 0 && args[0] == "uninstall" {
 		return uninstall(dir, args[1:], os.Stdin, os.Stdout)
 	}
@@ -113,7 +124,7 @@ func start(dir, address string, args []string) error {
 		return errors.New("choose one command")
 	}
 	switch args[0] {
-	case "start", "end", "stop", "update":
+	case "start", "end", "stop":
 		return manage(dir, args[0])
 	case "prepare-runtimes":
 		return prepareRuntimes()
@@ -412,6 +423,10 @@ func (p *panel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			renderError(http.StatusForbidden, "Standard installation required.")
 			return
 		}
+		if err = p.requestSetup(r.PostForm["component"]); err != nil {
+			renderError(400, err.Error())
+			return
+		}
 		if _, err = run("systemctl", "", "start", "--no-block", setupUnit); err != nil {
 			renderError(http.StatusServiceUnavailable, "Could not start setup. Check bft-exit-setup.service.")
 			return
@@ -429,6 +444,8 @@ func (p *panel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "vless-delete", "vless-start", "vless-stop":
 		status = action
 		err = p.changeVLESS(r.PostForm.Get("inbound-id"), action)
+	case "wg-public":
+		err = p.savePublic(r.PostForm.Get("public-host"), r.PostForm.Get("public-port"))
 	case "wg-save", "wg-peer", "wg-remove":
 		err = p.saveWireGuard(r, action)
 	case "wg-peer-start", "wg-peer-stop":
@@ -454,6 +471,8 @@ func (p *panel) page(session, tab, message string) model {
 		prefix, _, _ := strings.Cut(data.PublicIPv4, ".")
 		data.MaskedIPv4 = prefix + ".×.×.×"
 	}
+	data.Version = version
+	data.RelayTarget = p.config.relayTarget()
 	p.runtimes(&data)
 	if tab == "wireguard" {
 		if data.Config.WAN == "" {
@@ -493,6 +512,7 @@ func (p *panel) render(w http.ResponseWriter, r *http.Request, status int, data 
 		renderer = pageTemplate
 	} else {
 		data.Notice = englishText.Replace(data.Notice)
+		data.Error = englishText.Replace(data.Error)
 	}
 	if err := renderer.Execute(&output, data); err != nil {
 		log.Printf("render: %v", err)

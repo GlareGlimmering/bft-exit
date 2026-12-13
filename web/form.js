@@ -21,7 +21,7 @@ document.addEventListener('click', event => {
     document.getElementById(open.dataset.openDialog)?.showModal();
   }
   const close = event.target.closest('[data-close-dialog]');
-  if (close) close.closest('dialog').close();
+  if (close && !close.closest("dialog").querySelector("[data-dialog-form][aria-busy=true]")) close.closest('dialog').close();
   const rotate = event.target.closest('[data-rotate-uuid]');
   if (rotate) {
     const requested = rotate.form.elements['rotate-uuid'];
@@ -64,7 +64,16 @@ for (const editor of document.querySelectorAll('[data-peer-sources]')) {
   const list = editor.querySelector('[data-source-list]');
   const input = editor.querySelector('[data-source-input]');
   const error = editor.querySelector('[data-source-error]');
+  const initialSources = saved.value;
   const addresses = new Set(saved.value.split(/\s+/).filter(Boolean));
+
+  editor.closest('dialog').addEventListener('close', () => {
+    addresses.clear();
+    initialSources.split(/\s+/).filter(Boolean).forEach(address => addresses.add(address));
+    input.value = '';
+    error.hidden = true;
+    render();
+  });
 
   function render() {
     saved.value = [...addresses].join(' ');
@@ -396,6 +405,30 @@ for (const zone of document.querySelectorAll('.file-drop')) {
   });
 }
 
+for (const dialog of document.querySelectorAll('dialog.entry-editor')) {
+  const form = dialog.querySelector('[data-dialog-form]');
+  if (!form) continue;
+  dialog.addEventListener('cancel', event => {
+    if (form.getAttribute('aria-busy') === 'true') event.preventDefault();
+  });
+  const rotate = form.querySelector('[data-rotate-uuid]');
+  const caption = rotate?.textContent;
+  const filenames = [...form.querySelectorAll('[data-file-name]')].map(el => [el, el.textContent]);
+  dialog.addEventListener('close', () => {
+    form.reset();
+    if (rotate) {
+      form.elements['rotate-uuid'].value = '0';
+      rotate.textContent = caption;
+    }
+    form.querySelectorAll('[data-tls-source]').forEach(updateCertFields);
+    for (const [el, text] of filenames) el.textContent = text;
+    for (const error of form.querySelectorAll('[role=alert]')) {
+      error.textContent = '';
+      error.hidden = true;
+    }
+  });
+}
+
 const confirmation = document.getElementById('action-confirm');
 let pendingAction;
 let confirmedAction;
@@ -440,6 +473,8 @@ document.addEventListener('submit', async event => {
   if (!form.hasAttribute('data-dialog-form')) return;
   event.preventDefault();
   const error = form.querySelector('[role=alert]:not([data-source-error])');
+  if (form.getAttribute('aria-busy') === 'true') return;
+  form.setAttribute('aria-busy','true');
   const data = new FormData(form);
   data.append(button.name, button.value);
   const body = form.enctype === 'multipart/form-data' ? data : new URLSearchParams(data);
@@ -449,7 +484,7 @@ document.addEventListener('submit', async event => {
   try {
     // The submit button is named action, so form.action can resolve to a DOM element.
     const url = form.getAttribute('action') || window.location.href;
-    const result = await fetch(url, { method: 'POST', body });
+    const result = await fetch(url, { method: 'POST', body, signal: AbortSignal.timeout?.(60000) });
     if (result.redirected) {
       window.location.assign(result.url);
       return;
@@ -462,6 +497,7 @@ document.addEventListener('submit', async event => {
   } catch (_) {
     error.textContent = tr("Could not reach the panel. Try again.", "无法连接面板，请重试。");
   } finally {
+    form.removeAttribute('aria-busy');
     button.disabled = false;
     if (error.textContent) error.hidden = false;
   }
@@ -477,6 +513,7 @@ async function refreshSetup() {
     if (!next) throw new Error();
     if (!next.querySelector('[data-preparing]')) {
       current.replaceWith(next);
+      syncSetup();
       document.querySelector('[data-copy-feedback]').textContent = next.querySelector('[role=alert], .runtime-ok')?.textContent || '';
       return;
     }
@@ -486,3 +523,10 @@ async function refreshSetup() {
   setTimeout(refreshSetup, 3000);
 }
 if (document.querySelector('[data-preparing]')) setTimeout(refreshSetup, 2000);
+
+function syncSetup() {
+  const options = document.querySelector('.runtime-choice');
+  if (options) options.querySelector('button').disabled = !options.querySelector('input:checked');
+}
+document.addEventListener('change', event => { if (event.target.name === 'component') syncSetup(); });
+syncSetup();

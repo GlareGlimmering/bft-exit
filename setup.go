@@ -99,23 +99,42 @@ func installRuntime(asset releaseFile, dest string) error {
 	return os.Rename(bin.Name(), dest)
 }
 
+func (p *panel) requestSetup(parts []string) error {
+	if len(parts) == 0 {
+		return errors.New("请至少选择一个组件。")
+	}
+	for _, part := range parts {
+		if part != "Xray" && part != "HY2" && part != "BFT" {
+			return errors.New("Invalid component")
+		}
+	}
+	if state, err := run("systemctl", "", "show", "-p", "ActiveState", "--value", setupUnit); err != nil || strings.TrimSpace(state) == "activating" {
+		return errors.New("请稍后重试。")
+	}
+	return writePrivateFile(filepath.Join(p.stateDir, "setup-selection"), []byte(strings.Join(parts, " ")))
+}
 func prepareRuntimes() error {
+	data, err := os.ReadFile(filepath.Join(defaultStateDir, "setup-selection"))
+	if err != nil {
+		return err
+	}
+	selected := func(name string) bool { return strings.Contains(" "+string(data)+" ", " "+name+" ") }
 	x, core, err := releases(runtime.GOARCH)
 	if err != nil {
 		return err
 	}
 	var failures []error
-	if _, err := exec.LookPath("xray"); err != nil {
+	if _, err := exec.LookPath("xray"); selected("Xray") && err != nil {
 		if err = installRuntime(x, privateXray); err != nil {
 			failures = append(failures, fmt.Errorf("Xray: %w", err))
 		}
 	}
-	if !coreReady() {
+	if selected("HY2") && !coreReady() {
 		if err = installRuntime(core, hy2Core); err != nil {
 			failures = append(failures, fmt.Errorf("HY2: %w", err))
 		}
 	}
-	if !forwardEnabled() {
+	if selected("BFT") && !forwardEnabled() {
 		if err = enableForwarding(); err != nil {
 			failures = append(failures, fmt.Errorf("forwarding: %w", err))
 		}

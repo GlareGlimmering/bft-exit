@@ -256,6 +256,9 @@ type traffic struct {
 	Route          string
 }
 
+func (t traffic) RouteOK() bool { return t.Route == "就绪" }
+func (t traffic) Seen() bool    { return t.Handshake != "" && t.Handshake != "尚未握手" }
+
 type health struct {
 	Up      bool
 	Guard   bool

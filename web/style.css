@@ -214,3 +214,12 @@ summary { cursor: pointer; color: var(--accent); }
  button:active:not(:disabled) { transform: translateY(1px); }
 }
 @keyframes prepare { to { transform: rotate(360deg); } }
+
+.runtime-choice,.runtime-choice label,.peer-copies>div { display:flex;align-items:center;gap:.65rem;flex-wrap:wrap;margin:0 }
+.runtime-choice input { width:1rem;height:1rem;margin:0;accent-color:var(--accent) }
+.runtime-badge.optional { color:#586960;background:#eef2f0 }
+.handoff-columns { margin-top:.85rem }
+.handoff-target { min-width:0;overflow-wrap:anywhere }
+.handoff-target small { display:block;margin:.35rem 0 }
+.peer-copies { width:100%;display:grid;gap:.5rem }
+.peer-copies>div { justify-content:space-between }

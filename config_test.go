@@ -190,6 +190,17 @@ func TestBFTHandoff(t *testing.T) {
 		return w.Body.String()
 	}
 	page := render()
+	if !strings.Contains(page, "Check route") {
+		t.Error("missing English route status")
+	}
+	p.config.PublicHost = "exit.example"
+	p.config.PublicPort = 42000
+	mapped := render()
+	if !strings.Contains(mapped, "exit.example:42000") || strings.Contains(mapped, "203.0.113.20:40465") {
+		t.Error("mapping did not override listener")
+	}
+	p.config.PublicHost = ""
+	p.config.PublicPort = 0
 	for _, expected := range []string{
 		"Setup parameters", "Copy relay target", "Copy local setup", "Local public key",
 		"203.0.113.20:40465", "exit-public-key:10.77.0.2", "<code>192.168.50.10/32</code>",

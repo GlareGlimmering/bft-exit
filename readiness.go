@@ -1,8 +1,10 @@
 package main
 
 import (
+	"net"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"sync"
 )
@@ -53,11 +55,29 @@ func (p *panel) runtimes(data *model) {
 			x.Enabled++
 		}
 	}
+	data.VLESSUp = make(map[string]bool)
 	if x.Enabled > 0 {
-		_, err := run("systemctl", "", "is-active", "--quiet", vlessUnit)
-		data.VLESSUp = err == nil
-		if data.VLESSUp {
-			x.Running = x.Enabled
+		pid, err := run("systemctl", "", "show", "-p", "MainPID", "--value", vlessUnit)
+		pid = strings.TrimSpace(pid)
+		if err == nil && pid != "" && pid != "0" {
+			sockets, _ := run("ss", "", "-H", "-ltnp")
+			for _, v := range p.config.VLESS {
+				if !v.Enabled {
+					continue
+				}
+				port := strconv.Itoa(v.Port)
+				for _, line := range strings.Split(sockets, "\n") {
+					fields := strings.Fields(line)
+					if len(fields) < 5 || !strings.Contains(line, "pid="+pid+",") {
+						continue
+					}
+					if fields[3] == net.JoinHostPort(v.ListenAddress(), port) || (v.ListenAddress() == "0.0.0.0" && fields[3] == "*:"+port) {
+						data.VLESSUp[v.ID] = true
+						x.Running++
+						break
+					}
+				}
+			}
 		}
 	}
 	data.HY2Up = make(map[string]bool)

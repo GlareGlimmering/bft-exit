@@ -58,7 +58,12 @@
           {{if eq .SetupState "activating"}}
           <span class="setup-busy" role="status" data-preparing>正在准备组件…</span>
           {{else if .NeedsSetup}}
-          <button name="action" value="setup" data-confirm-title="部署服务组件？" data-confirm="下载并校验缺失的 Xray 和 HY2 Core，启用宿主机 IPv4 转发。不会创建入站或修改现有账号。">一键部署</button>
+          <div class="runtime-choice">
+            {{range .Services}}{{if not .Ready}}{{if or (ne .Name "BFT") (not $.Health.Forward)}}
+            <label><input type="checkbox" name="component" value="{{.Name}}" {{if or .Enabled (eq .Name "BFT")}}checked{{end}}> {{if eq .Name "BFT"}}IPv4 转发{{else}}{{.Name}}{{end}}</label>
+            {{end}}{{end}}{{end}}
+            <button name="action" value="setup" data-confirm-title="部署服务组件？" data-confirm="仅安装勾选的组件。勾选 IPv4 转发会更改宿主机转发设置。">部署所选</button>
+          </div>
           {{else}}<span class="runtime-ok">组件已就绪</span>{{end}}
         </form>
       </div>
@@ -66,7 +71,7 @@
         {{range .Services}}
         <article class="runtime-card">
           <div><strong>{{.Name}}</strong><small>{{.Protocol}}</small></div>
-          <div><span class="runtime-badge {{if .Ready}}ready{{end}}">{{if .Ready}}可用{{else if and (eq .Name "BFT") (not $.Health.Forward)}}转发未启用{{else if eq .Name "BFT"}}需检查环境{{else}}待安装或修复{{end}}</span>
+          <div><span class="runtime-badge {{if .Ready}}ready{{else if not .Enabled}}optional{{end}}">{{if .Ready}}可用{{else if and (eq .Name "BFT") (not $.Health.Forward)}}转发未启用{{else if eq .Name "BFT"}}需检查环境{{else}}{{if .Enabled}}待安装或修复{{else}}未安装{{end}}{{end}}</span>
           {{if and .Running (eq .Running .Enabled)}}<span class="inbound-status is-up">运行中</span>{{else if .Enabled}}<span class="inbound-status is-pending">{{if .Running}}{{.Running}} / {{.Enabled}} 运行中{{else}}未运行{{end}}</span>{{else}}<span class="inbound-status">待启用入站</span>{{end}}</div>
         </article>
         {{end}}
@@ -77,29 +82,48 @@
     {{if eq .Tab "wireguard"}}
     <section class="card handoff" aria-labelledby="handoff-title">
       <h2 id="handoff-title">部署参数</h2>
-      {{if not .Config.Peers}}<p class="entry-note">添加 Peer 后即可复制部署参数。</p>{{end}}
-      {{range .Config.Peers}}
-      <article class="handoff-peer">
-        <h3>{{.Name}}</h3>
-        <div class="handoff-columns">
-          <div class="handoff-target">
-            <strong>BFT Relay</strong>
-            {{if $.PublicIPv4}}
-            <small>公网 IPv4 和 UDP 端口</small>
-            <button type="button" class="quiet copy-value" data-copy-value="{{$.PublicIPv4}}:{{$.Config.Port}}"><span>复制中转目标</span><span class="copy-confirm" aria-hidden="true">✓</span></button>
-            {{else}}
+      <div class="handoff-columns">
+        <article class="handoff-target">
+          <strong>BFT Relay</strong>
+          <div>
+          {{if .RelayTarget}}
+            <code>{{.RelayTarget}}</code><small>请核对供应商的端口映射。</small>
+          {{else if .PublicIPv4}}
+            <code>{{.PublicIPv4}}:{{.Config.Port}}</code><small>使用本机端口推算，NAT 用户请先设置公网映射。</small>
+          {{else}}
             <small>公网 IPv4 未配置。请填写落地机的 DDNS 域名和公网 UDP 端口。</small>
-            <button type="button" class="quiet copy-value" data-copy-value="{{$.Config.Port}}"><span>复制当前 UDP 端口</span><span class="copy-confirm" aria-hidden="true">✓</span></button>
-            {{end}}
+          {{end}}
+          <small>本机监听 · {{.Config.Port}}/UDP</small>
           </div>
-          <div class="handoff-target">
-            <strong>BFT Local</strong>
-            <small>落地公钥和此 Peer 分配的隧道 IPv4</small>
-            {{if $.Public}}<button type="button" class="quiet copy-value" data-copy-value="{{$.Public}}:{{.Address}}"><span>复制本地配置</span><span class="copy-confirm" aria-hidden="true">✓</span></button>{{end}}
+          <div class="entry-controls">
+          <button type="button" class="quiet" data-open-dialog="public-editor">公网映射</button>
+          {{if or .RelayTarget .PublicIPv4}}
+            <button type="button" class="quiet copy-value" data-copy-value="{{if .RelayTarget}}{{.RelayTarget}}{{else}}{{.PublicIPv4}}:{{.Config.Port}}{{end}}"><span>复制中转目标</span><span class="copy-confirm" aria-hidden="true">✓</span></button>
+          {{else}}
+            <button type="button" class="quiet copy-value" data-copy-value="{{.Config.Port}}"><span>复制监听端口</span><span class="copy-confirm" aria-hidden="true">✓</span></button>
+          {{end}}
           </div>
-        </div>
-      </article>
-      {{end}}
+        </article>
+        <article class="handoff-target">
+          <strong>BFT Local</strong>
+          <small>落地公钥和此 Peer 分配的隧道 IPv4</small>
+          <div class="peer-copies">{{range .Config.Peers}}
+            <div><span>{{.Name}}{{if not .Enabled}} · 已关闭{{end}}</span>
+            {{if $.Public}}<button type="button" class="quiet copy-value" data-copy-value="{{$.Public}}:{{.Address}}"><span>复制本地配置</span><span class="copy-confirm" aria-hidden="true">✓</span></button>{{end}}</div>
+          {{else}}<small>添加 Peer 后即可复制部署参数。</small>{{end}}</div>
+        </article>
+      </div>
+      <dialog class="entry-editor" id="public-editor" aria-labelledby="public-title">
+        <div class="editor-heading"><h2 id="public-title">公网映射</h2><button type="button" class="quiet" data-close-dialog aria-label="关闭">×</button></div>
+        <form data-dialog-form method="post" action="/">
+          {{template "fields" .}}
+          <p class="entry-note">填写供应商映射到本机 UDP 端口的公网地址。仅用于生成中转参数，不修改监听、防火墙或供应商设置。清空两项可移除。</p>
+          <div class="fields"><label>公网 IPv4 或 DDNS 域名<input name="public-host" value="{{.Config.PublicHost}}" maxlength="253" spellcheck="false"></label>
+          <label>公网 UDP 端口<input name="public-port" type="number" min="1" max="65535" value="{{if .Config.PublicPort}}{{.Config.PublicPort}}{{end}}"></label></div>
+          <p class="alert" hidden role="alert"></p>
+          <div class="actions"><button type="button" class="quiet" data-close-dialog>取消</button><button name="action" value="wg-public">保存</button></div>
+        </form>
+      </dialog>
     </section>
     {{end}}
     <div class="heading">
@@ -209,7 +233,7 @@
             <th scope="row"><button type="button" class="entry-name" data-open-dialog="hy2-editor-{{.ID}}">HY2 · {{.Port}}</button></th>
             <td>{{.Listen}}:{{.Port}}<small class="listener-dns">{{.ServerName}}</small></td>
             <td>HY2 / QUIC</td>
-            <td>{{if .Enabled}}{{if index $.HY2Up .ID}}{{template "inbound-status" "在线"}}{{else}}{{template "inbound-status" "未运行"}}{{end}}{{else}}{{template "inbound-status" "已关闭"}}{{end}}</td>
+            <td>{{if .Enabled}}{{if index $.HY2Up .ID}}{{template "inbound-status" "监听中"}}{{else}}{{template "inbound-status" "未运行"}}{{end}}{{else}}{{template "inbound-status" "已关闭"}}{{end}}</td>
             <td><form method="post" action="/" class="entry-controls">
               {{template "fields" $}}
               <input type="hidden" name="hy2-id" value="{{.ID}}">
@@ -225,7 +249,7 @@
             <th scope="row"><button type="button" class="entry-name" data-open-dialog="ordinary-{{.ID}}">{{.Name}}</button></th>
             <td>{{.ListenAddress}}:{{.Port}}</td>
             <td>VLESS + TLS</td>
-            <td>{{if .Enabled}}{{if $.VLESSUp}}{{template "inbound-status" "在线"}}{{else}}{{template "inbound-status" "未运行"}}{{end}}{{else}}{{template "inbound-status" "已关闭"}}{{end}}</td>
+            <td>{{if .Enabled}}{{if index $.VLESSUp .ID}}{{template "inbound-status" "监听中"}}{{else}}{{template "inbound-status" "未运行"}}{{end}}{{else}}{{template "inbound-status" "已关闭"}}{{end}}</td>
             <td><form method="post" action="/" class="entry-controls">
               {{template "fields" $}}
               <input type="hidden" name="inbound-id" value="{{.ID}}">
@@ -282,7 +306,7 @@
     {{else}}
     <section class="region" id="wireguard">
       <dl class="status">
-        <div><dt>入口</dt><dd>{{if .Health.Up}}{{template "inbound-status" "在线"}} · {{.Config.Port}}/UDP{{else if .Config.Enabled}}{{template "inbound-status" "未运行"}}{{else}}{{template "inbound-status" "待配置"}}{{end}}</dd></div>
+        <div><dt>入口</dt><dd>{{if .Health.Up}}{{template "inbound-status" "监听中"}} · {{.Config.Port}}/UDP{{else if .Config.Enabled}}{{template "inbound-status" "未运行"}}{{else}}{{template "inbound-status" "待配置"}}{{end}}</dd></div>
         <div><dt>防火墙</dt><dd>{{if .Health.Guard}}已加载{{else}}未加载{{end}}</dd></div>
         <div><dt>IPv4 转发</dt><dd>{{if .Health.Forward}}已启用{{else}}未启用{{end}}</dd></div>
         <div><dt>Peer 数量</dt><dd>{{len .Config.Peers}}</dd></div>
@@ -296,7 +320,7 @@
           </div>
           <form data-dialog-form method="post" action="/">
             {{template "fields" .}}
-            <label>监听 UDP 端口<input name="port" type="number" min="1024" max="65535" required value="{{.Config.Port}}"></label>
+            <p class="entry-note">NAT 用户请核对公网映射的内部端口。更改监听端口后请复核中转目标。</p><label>监听 UDP 端口<input name="port" type="number" min="1024" max="65535" required value="{{.Config.Port}}"></label>
             <p class="alert" hidden role="alert"></p>
             <div class="actions"><button type="button" class="quiet" data-close-dialog>取消</button><button name="action" value="wg-save">保存</button></div>
           </form>
@@ -307,6 +331,10 @@
         {{range $i, $peer := .Config.Peers}}
         <button type="button" class="quiet peer-card" data-open-dialog="peer-{{$i}}">
           <strong>{{.Name}}</strong>
+          {{$state := index $.Health.Traffic .Key}}
+          <span class="inbound-status {{if and .Enabled $state.RouteOK $state.Seen (not $state.LastConnection)}}is-up{{end}}">
+            {{if not .Enabled}}已关闭{{else if not $state.RouteOK}}待检查{{else if not $state.Seen}}尚未握手{{else if $state.LastConnection}}上次握手 · {{$state.LastConnection}}{{else}}近期握手{{end}}
+          </span>
           <span class="peer-cidrs">{{range .SourceCIDRs}}<code>{{.}}</code>{{else}}<small>暂无设备地址</small>{{end}}</span>
         </button>
         <dialog class="entry-editor" id="peer-{{$i}}" aria-labelledby="peer-{{$i}}-title">
@@ -381,6 +409,7 @@
         <button type="button" class="danger" data-confirm-action>确认</button>
       </div>
     </dialog>
+  <small class="runtime-note">BFT Exit · {{.Version}}</small>
   </main>
   {{else}}
   <main class="login">
@@ -404,7 +433,7 @@
 <div class="actions"><button type="button" class="quiet" data-close-dialog>取消</button><button name="action" value="wg-peer">保存</button></div>
 {{end}}
 {{define "inbound-status"}}
-<span class="inbound-status{{if or (eq . "在线") (eq . "已开启")}} is-up{{else if eq . "未运行"}} is-pending{{end}}">{{.}}</span>
+<span class="inbound-status{{if or (eq . "监听中") (eq . "已开启")}} is-up{{else if eq . "未运行"}} is-pending{{end}}">{{.}}</span>
 {{end}}
 
 {{define "tls-upload-fields"}}

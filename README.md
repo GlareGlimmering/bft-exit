@@ -6,6 +6,10 @@ BFT Exit is the Linux endpoint manager for Better Fingerprint Transmission. It c
 
 BFT Local selects the devices under test. The BFT relay carries their traffic to the selected endpoint. BFT Exit manages the receiving listeners and the final egress for the experiment.
 
+## Stable v2.0.0
+
+Pair Exit with [BFT Local](https://github.com/GlareGlimmering/bft-local). Create one peer per independent route. For two relays reaching the same Exit, enter the corresponding Local key and relay source IPv4 for each peer. Give each peer a unique tunnel address and disjoint device addresses. Devices sharing a route can share a peer.
+
 ## Features
 
 - Manage multiple VLESS over TLS listeners independently. Each listener can be viewed, edited, enabled, disabled, or removed. New listeners get a generated UUID and can use a shared certificate or a dedicated certificate.
@@ -16,7 +20,11 @@ BFT Local selects the devices under test. The BFT relay carries their traffic to
 
 ## Installation or upgrade
 
-Use the prebuilt installer from the [v1.0.2-rc.2 prerelease](https://github.com/GlareGlimmering/bft-exit/releases/tag/v1.0.2-rc.2) on a dedicated systemd-based Debian or Ubuntu host. It reuses existing settings, peers, keys, and certificates. The prebuilt installer skips the Go toolchain and only installs missing runtime tools.
+**Before installing**, back up the system and confirm console access. On a fresh host the firewall setup can replace existing rules. Review the firewall section before confirming changes. Keep your SSH port available.
+
+If your installed CLI supports pinned binary upgrades, run `sudo bftexit update v2.0.0`. For a new installation or an older CLI, use the following procedure.
+
+Use the prebuilt installer from the [v2.0.0 stable release](https://github.com/GlareGlimmering/bft-exit/releases/tag/v2.0.0) on a dedicated systemd-based Debian or Ubuntu host. It reuses existing settings, peers, keys, and certificates. The prebuilt installer skips the Go toolchain and only installs missing runtime tools.
 
 ```sh
 case "$(uname -m)" in
@@ -26,12 +34,12 @@ case "$(uname -m)" in
 esac
 work=$(mktemp -d) &&
 cd "$work" &&
-base=https://github.com/GlareGlimmering/bft-exit/releases/download/v1.0.2-rc.2 &&
+base=https://github.com/GlareGlimmering/bft-exit/releases/download/v2.0.0 &&
 curl -fLSsO "$base/SHA256SUMS" &&
-curl -fLSsO "$base/bft-exit-installer-v1.0.2-rc.2.tar.gz" &&
+curl -fLSsO "$base/bft-exit-installer-v2.0.0.tar.gz" &&
 curl -fLSsO "$base/bft-exit-linux-$arch" &&
 sha256sum --ignore-missing -c SHA256SUMS &&
-tar -xzf bft-exit-installer-v1.0.2-rc.2.tar.gz &&
+tar -xzf bft-exit-installer-v2.0.0.tar.gz &&
 sudo sh ./install.sh --binary "./bft-exit-linux-$arch"
 ```
 
@@ -53,7 +61,7 @@ The panel defaults to English. Open the Translate menu in the header to switch t
 
 ### HY2 inbound
 
-1. Run `sudo sh bft-exit/install.sh --with-hy2`. On the **Ordinary listener** page, select **Add listener → HY2**. Choose an unused UDP port distinct from all other HY2 listeners and WireGuard and enter the IPv4 bound on this host. If the provider maps a public IP to a private address, use the local address or `0.0.0.0` to listen and give the relay the public address.
+1. Ensure HY2 Core is ready under **Service readiness**. On the **Ordinary listener** page, select **Add listener → HY2**. Choose an unused UDP port distinct from all other HY2 listeners and WireGuard and enter the IPv4 bound on this host. If the provider maps a public IP to a private address, use the local address or `0.0.0.0` to listen and give the relay the public address.
 2. Enter the relay source IPv4 addresses. Select **Generate relay credentials**, then **Add credential** to stage the identity and its masked 256-bit key. Save the listener, reopen the editor and select **Copy credential** next to the corresponding identity to copy `username:key`. New credentials append by default. To rotate the full list, stage replacements and select **Replace saved credentials when saving**.
 3. Upload the private-CA-signed server certificate chain and its private key. Enter the certificate's DNS name, save, and enable the listener. The existing nftables input jump must precede broader port allowances. Check the configured UDP listener and the provider firewall. The panel's online indicator checks the local service and UDP socket.
 4. Give the relay operator the exit address, UDP port, certificate DNS name, CA public PEM, and its own username and key. Keep the server private key on Exit and send the relay key privately. Bind a test account on the relay and verify real TCP and UDP traffic through the new listener.
@@ -90,19 +98,24 @@ BFT Exit manages the contents of the two dedicated chains and the `inet bft_exit
 
 ## Service management
 
-These commands require the CLI from this checkout. The original v1.0.1 installer predates the new commands. Run `sudo sh install.sh` once from this checkout to install them.
+Run `bftexit version`, `sudo bftexit status` and `sudo bftexit doctor` after upgrading.
 
 | Command | Effect |
 | --- | --- |
 | `sudo bftexit start` | Start the panel and restore enabled listeners and peers from saved settings. |
 | `sudo bftexit end` | Stop the panel, listeners and managed network path. The alias `stop` works too. Boot enablement stays unchanged. |
-| `sudo bftexit update` | Build the latest compatible stable Git tag with Git and Go. Replace the panel and systemd units. An active panel briefly restarts. A stopped panel stays stopped. |
+| `sudo bftexit update` | Download the precompiled release and verify both the installer and panel checksums. Replace the panel and systemd units. An active panel briefly restarts. A stopped panel stays stopped. |
 | `sudo bftexit uninstall` | Type `PURGE` to permanently remove the panel, services, dedicated HY2 Core, managed network rules, settings, keys and certificates. The existing `--purge` spelling also works. |
 | `sudo bftexit uninstall --keep-data` | Type `UNINSTALL` to remove the program and services while retaining settings and keys for reinstall. |
 
 Updates leave the separate HY2 Core and Xray installations unchanged. If activation or the loopback HTTP check fails, the updater restores the previous executable and units. Back up your data before upgrading or purging.
 
 The command leaves nftables and shared dependencies installed. It empties the two BFT Exit integration chains and keeps their definitions and jumps available for reinstall.
+
+## Public mapping and recovery
+
+In BFT, set **Public mapping** to the provider's public hostname or IPv4 and external UDP port. The **Edit listener** port must match the internal mapping. Saving the public mapping only updates the value for Relay. It cannot change the provider's firewall. Choose only the runtime components you plan to use.
+See the optional [offline recovery helper](tools/recovery/README.md).
 
 ## Roadmap
 
