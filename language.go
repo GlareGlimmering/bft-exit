@@ -6,6 +6,12 @@ import (
 )
 
 var englishText = strings.NewReplacer(
+	"请先初始化 HY2", "Set up HY2 first",
+	"请先初始化 Xray", "Set up Xray first",
+	"请上传自定义证书和私钥", "Upload the custom certificate and private key.",
+	"（证书无效）", " (invalid certificate)",
+	"DNS / 到期时间", "DNS / expires",
+	"已上传", "Uploaded",
 	"尚未握手", "Awaiting handshake",
 	"待检查", "Check route",
 	"宿主机尚未启用 IPv4 转发", "Enable IPv4 forwarding on this host first.",
@@ -99,7 +105,7 @@ var englishText = strings.NewReplacer(
 	"尚未配置公钥", "Public key unavailable",
 	"添加地址", "Add address",
 	"由 nftables 按目的 IPv4 限制 WireGuard 入口。", "nftables restricts the listener by destination IPv4.",
-	"已上传。替换后，使用共享证书的入站会自动更新。", "Replacing this certificate updates all listeners that use it.",
+	"替换后，使用共享证书的入站会自动更新。", "Replacing this certificate updates all listeners that use it.",
 	"保存时会短暂重建 WireGuard 入口。", "Saving briefly restarts the WireGuard listener.",
 	"上传后，可在普通入站中选择使用这套证书。", "Upload a certificate to make it available to ordinary listeners.",
 	"留空则保留已上传的自定义证书。", "Leave blank to keep the existing custom certificate.",

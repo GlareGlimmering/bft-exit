@@ -16,7 +16,7 @@ if (languageMenu) {
 
 document.addEventListener('click', event => {
   const open = event.target.closest('[data-open-dialog]');
-  if (open) {
+  if (open && !open.disabled) {
     if (open.hasAttribute('data-switch-dialog')) open.closest('dialog')?.close();
     document.getElementById(open.dataset.openDialog)?.showModal();
   }

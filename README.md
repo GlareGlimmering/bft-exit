@@ -6,7 +6,9 @@ BFT Exit is the Linux endpoint manager for Better Fingerprint Transmission. It c
 
 BFT Local selects the devices under test. The BFT relay carries their traffic to the selected endpoint. BFT Exit manages the receiving listeners and the final egress for the experiment.
 
-## Stable v2.0.0
+## Stable v2.0.1
+
+The listener picker checks Xray and HY2 availability. Certificate management shows upload status, DNS names and expiry. VLESS status now recognizes Xray listeners even when systemd hides process IDs.
 
 Pair Exit with [BFT Local](https://github.com/GlareGlimmering/bft-local). Create one peer per independent route. For two relays reaching the same Exit, enter the corresponding Local key and relay source IPv4 for each peer. Give each peer a unique tunnel address and disjoint device addresses. Devices sharing a route can share a peer.
 
@@ -22,9 +24,9 @@ Pair Exit with [BFT Local](https://github.com/GlareGlimmering/bft-local). Create
 
 **Before installing**, back up the system and confirm console access. On a fresh host the firewall setup can replace existing rules. Review the firewall section before confirming changes. Keep your SSH port available.
 
-If your installed CLI supports pinned binary upgrades, run `sudo bftexit update v2.0.0`. For a new installation or an older CLI, use the following procedure.
+If your installed CLI supports pinned binary upgrades, run `sudo bftexit update v2.0.1`. For a new installation or an older CLI, use the following procedure.
 
-Use the prebuilt installer from the [v2.0.0 stable release](https://github.com/GlareGlimmering/bft-exit/releases/tag/v2.0.0) on a dedicated systemd-based Debian or Ubuntu host. It reuses existing settings, peers, keys, and certificates. The prebuilt installer skips the Go toolchain and only installs missing runtime tools.
+Use the prebuilt installer from the [v2.0.1 stable release](https://github.com/GlareGlimmering/bft-exit/releases/tag/v2.0.1) on a dedicated systemd-based Debian or Ubuntu host. It reuses existing settings, peers, keys, and certificates. The prebuilt installer skips the Go toolchain and only installs missing runtime tools.
 
 ```sh
 case "$(uname -m)" in
@@ -34,12 +36,12 @@ case "$(uname -m)" in
 esac
 work=$(mktemp -d) &&
 cd "$work" &&
-base=https://github.com/GlareGlimmering/bft-exit/releases/download/v2.0.0 &&
+base=https://github.com/GlareGlimmering/bft-exit/releases/download/v2.0.1 &&
 curl -fLSsO "$base/SHA256SUMS" &&
-curl -fLSsO "$base/bft-exit-installer-v2.0.0.tar.gz" &&
+curl -fLSsO "$base/bft-exit-installer-v2.0.1.tar.gz" &&
 curl -fLSsO "$base/bft-exit-linux-$arch" &&
 sha256sum --ignore-missing -c SHA256SUMS &&
-tar -xzf bft-exit-installer-v2.0.0.tar.gz &&
+tar -xzf bft-exit-installer-v2.0.1.tar.gz &&
 sudo sh ./install.sh --binary "./bft-exit-linux-$arch"
 ```
 
@@ -62,8 +64,8 @@ The panel defaults to English. Open the Translate menu in the header to switch t
 ### HY2 inbound
 
 1. Ensure HY2 Core is ready under **Service readiness**. On the **Ordinary listener** page, select **Add listener → HY2**. Choose an unused UDP port distinct from all other HY2 listeners and WireGuard and enter the IPv4 bound on this host. If the provider maps a public IP to a private address, use the local address or `0.0.0.0` to listen and give the relay the public address.
-2. Enter the relay source IPv4 addresses. Select **Generate relay credentials**, then **Add credential** to stage the identity and its masked 256-bit key. Save the listener, reopen the editor and select **Copy credential** next to the corresponding identity to copy `username:key`. New credentials append by default. To rotate the full list, stage replacements and select **Replace saved credentials when saving**.
-3. Upload the private-CA-signed server certificate chain and its private key. Enter the certificate's DNS name, save, and enable the listener. The existing nftables input jump must precede broader port allowances. Check the configured UDP listener and the provider firewall. The panel's online indicator checks the local service and UDP socket.
+2. Enter the relay source IPv4 addresses. Select **Generate relay credentials**, then **Add credential** to stage the identity and its masked 256-bit key. New credentials append by default. To rotate the full list, stage replacements and select **Replace saved credentials when saving**.
+3. Choose a shared certificate or upload a dedicated certificate chain and private key. Enter a DNS name covered by the certificate. Saving a new listener starts it automatically. Editing a disabled listener keeps it disabled. Reopen the editor and select **Copy credential** to copy `username:key`. The existing nftables input jump must precede broader port allowances. Check the configured UDP listener and the provider firewall. The panel's online indicator checks the local service and UDP socket.
 4. Give the relay operator the exit address, UDP port, certificate DNS name, CA public PEM, and its own username and key. Keep the server private key on Exit and send the relay key privately. Bind a test account on the relay and verify real TCP and UDP traffic through the new listener.
 
 ### BFT inbound

@@ -73,6 +73,8 @@ type model struct {
 	Config               configuration
 	Health               health
 	FirewallStatus       string
+	XrayReady, HY2Ready  bool
+	SharedInfo           string
 	HY2Up                map[string]bool
 	HY2Forms             []hy2Config
 	HY2Error             string
@@ -490,6 +492,11 @@ func (p *panel) page(session, tab, message string) model {
 		port++
 	}
 	data.InboundForms = append(slices.Clone(data.Config.VLESS), vlessConfig{Port: port})
+	if files := p.config.SharedTLS; files != nil {
+		if cert, err := checkTLSFiles(*files); err == nil {
+			data.SharedInfo = strings.Join(cert.DNSNames, ", ") + " · " + cert.NotAfter.UTC().Format("2006-01-02 15:04 UTC")
+		}
+	}
 	data.HY2Error = p.hy2Err
 	data.HY2Forms = append(slices.Clone(p.config.HY2), hy2Config{Listen: "0.0.0.0"})
 	data.VLESSError = p.vlessErr

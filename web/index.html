@@ -130,7 +130,7 @@
       <h1>{{if eq .Tab "wireguard"}}BFT 入站{{else}}普通入站{{end}}</h1>
       {{if eq .Tab "ordinary"}}
       <div class="entry-controls">
-        <button type="button" class="quiet" data-open-dialog="shared-tls">证书管理</button>
+        <button type="button" class="quiet" data-open-dialog="shared-tls">证书管理{{if .Config.SharedTLS}} · 已上传{{end}}</button>
         <button type="button" data-open-dialog="inbound-type">新增入站</button>
       </div>
       {{end}}
@@ -148,8 +148,8 @@
           <button type="button" class="quiet" data-close-dialog aria-label="关闭">×</button>
         </div>
         <div class="fields inbound-types">
-          <button type="button" class="quiet" data-open-dialog="hy2-editor-" data-switch-dialog><strong>HY2</strong><small>QUIC · UDP</small></button>
-          <button type="button" class="quiet" data-open-dialog="ordinary-" data-switch-dialog><strong>VLESS</strong><small>TLS · TCP</small></button>
+          <button type="button" class="quiet" data-open-dialog="hy2-editor-" data-switch-dialog {{if not .HY2Ready}}disabled{{end}}><strong>HY2</strong><small>QUIC · UDP{{if not .HY2Ready}} · 请先初始化 HY2{{end}}</small></button>
+          <button type="button" class="quiet" data-open-dialog="ordinary-" data-switch-dialog {{if not .XrayReady}}disabled{{end}}><strong>VLESS</strong><small>TLS · TCP{{if not .XrayReady}} · 请先初始化 Xray{{end}}</small></button>
         </div>
       </dialog>
       {{range .HY2Forms}}
@@ -197,8 +197,17 @@
               </div>
               {{if $v.ID}}<label class="check"><input type="checkbox" name="hy2-replace-identities" value="1">保存时以新凭据替换已有凭据</label>{{end}}
             </fieldset>
-            {{if $v.ID}}<small class="wide">留空保留当前 HY2 证书和私钥。</small>{{end}}
-            {{template "tls-upload-fields" (or (and $v.ID "optional") "required")}}
+            {{$shared := or .UseShared (and (not .ID) $.SharedInfo)}}
+            <label class="wide">证书来源
+              <select name="tls-source" data-tls-source>
+                <option value="shared" {{if $shared}}selected{{end}} {{if not $.SharedInfo}}disabled{{end}}>共享证书{{if not $.Config.SharedTLS}}（尚未上传）{{else if not $.SharedInfo}}（证书无效）{{end}}</option>
+                <option value="custom" {{if not $shared}}selected{{end}}>自定义证书</option>
+              </select>
+            </label>
+            <div class="fields wide" data-tls-custom {{if $shared}}hidden{{end}}>
+              {{template "tls-upload-fields" (or (and .TLS.Cert "optional") "conditional")}}
+              {{if .TLS.Cert}}<small class="wide">留空则保留已上传的自定义证书。</small>{{end}}
+            </div>
           </div>
           <p class="alert" hidden role="alert"></p>
           <div class="actions"><button type="button" class="quiet" data-close-dialog>取消</button><button name="action" value="hy2-save">保存</button></div>
@@ -214,7 +223,7 @@
           <h2 id="shared-tls-title">共享证书</h2>
           <button type="button" class="quiet" data-close-dialog aria-label="关闭">×</button>
         </div>
-        <p class="entry-note">{{if .Config.SharedTLS}}已上传。替换后，使用共享证书的入站会自动更新。{{else}}上传后，可在普通入站中选择使用这套证书。{{end}}</p>
+        <p class="entry-note">{{if .Config.SharedTLS}}{{if .SharedInfo}}<strong>已上传</strong> · DNS / 到期时间 · {{.SharedInfo}}<br>替换后，使用共享证书的入站会自动更新。{{else}}已上传（证书无效）{{end}}{{else}}上传后，可在普通入站中选择使用这套证书。{{end}}</p>
         <form data-dialog-form method="post" action="/" enctype="multipart/form-data">
           {{template "fields" .}}
           <div class="fields">

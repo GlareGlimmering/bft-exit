@@ -50,6 +50,7 @@ func (p *panel) runtimes(data *model) {
 	x := runtimeStatus{Name: "Xray", Protocol: "VLESS / TLS", Ready: toolsPresent("xray")}
 	hy := runtimeStatus{Name: "HY2", Protocol: "QUIC / UDP", Ready: coreReady()}
 	wg := runtimeStatus{Name: "BFT", Protocol: "UDP", Ready: data.Health.Forward && data.Health.Error == "" && toolsPresent("wg", "ip", "nft")}
+	data.XrayReady, data.HY2Ready = x.Ready, hy.Ready
 	for _, e := range p.config.VLESS {
 		if e.Enabled {
 			x.Enabled++
@@ -60,7 +61,7 @@ func (p *panel) runtimes(data *model) {
 		pid, err := run("systemctl", "", "show", "-p", "MainPID", "--value", vlessUnit)
 		pid = strings.TrimSpace(pid)
 		if err == nil && pid != "" && pid != "0" {
-			sockets, _ := run("ss", "", "-H", "-ltnp")
+			sockets, _ := run("ss", "", "-H", "-ltnpe")
 			for _, v := range p.config.VLESS {
 				if !v.Enabled {
 					continue
@@ -68,7 +69,7 @@ func (p *panel) runtimes(data *model) {
 				port := strconv.Itoa(v.Port)
 				for _, line := range strings.Split(sockets, "\n") {
 					fields := strings.Fields(line)
-					if len(fields) < 5 || !strings.Contains(line, "pid="+pid+",") {
+					if len(fields) < 5 || !xraySocket(line, pid) {
 						continue
 					}
 					if fields[3] == net.JoinHostPort(v.ListenAddress(), port) || (v.ListenAddress() == "0.0.0.0" && fields[3] == "*:"+port) {
@@ -105,4 +106,21 @@ func (p *panel) runtimes(data *model) {
 			data.SetupState = strings.TrimSpace(state)
 		}
 	}
+}
+
+// DynamicUser hides process metadata from the sandboxed panel. On cgroup v2
+// ss -e still identifies the systemd unit that owns the listening socket.
+func xraySocket(line, pid string) bool {
+	if strings.Contains(line, "pid="+pid+",") {
+		return true
+	}
+	if strings.Contains(line, "pid=") {
+		return false
+	}
+	for _, field := range strings.Fields(line) {
+		if field == "cgroup:/system.slice/"+vlessUnit {
+			return true
+		}
+	}
+	return false
 }

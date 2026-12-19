@@ -43,6 +43,7 @@ type hy2Config struct {
 	ServerName string            `json:"serverName"`
 	Sources    []string          `json:"sources"`
 	Users      map[string]string `json:"users"`
+	UseShared  bool              `json:"useShared,omitempty"`
 	TLS        tlsFiles          `json:"tls"`
 }
 
@@ -60,6 +61,16 @@ func (v *hy2Config) validateNetwork(wgPort int) error {
 		}
 	}
 	return nil
+}
+
+func (v hy2Config) resolveTLS(c configuration) (hy2Config, error) {
+	if v.UseShared {
+		if c.SharedTLS == nil {
+			return v, errors.New("请先在证书管理中上传共享证书和私钥")
+		}
+		v.TLS = *c.SharedTLS
+	}
+	return v, v.validate(c.Port)
 }
 
 func (v *hy2Config) validate(wgPort int) error {
@@ -98,7 +109,11 @@ func (p *panel) changeHY2(r *http.Request, action string) error {
 	if previous != nil {
 		v = *previous
 	} else {
+		if !coreReady() {
+			return errors.New("请先初始化 HY2")
+		}
 		v.ID = newUUID()
+		v.Enabled = true
 	}
 	switch action {
 	case "hy2-save":
@@ -114,12 +129,23 @@ func (p *panel) changeHY2(r *http.Request, action string) error {
 			}
 			v.Users = users
 		}
-		files, err := uploadTLSFiles(r)
-		if err != nil {
-			return err
-		}
-		if len(files.Cert) != 0 {
-			v.TLS = files
+		switch f.Get("tls-source") {
+		case "shared":
+			v.UseShared = true
+			v.TLS = tlsFiles{}
+		case "custom", "":
+			files, err := uploadTLSFiles(r)
+			if err != nil {
+				return err
+			}
+			if len(files.Cert) != 0 {
+				v.TLS = files
+				v.UseShared = false
+			} else if f.Get("tls-source") == "custom" && v.UseShared {
+				return errors.New("请上传自定义证书和私钥")
+			}
+		default:
+			return errors.New("Invalid TLS source")
 		}
 	case "hy2-start", "hy2-stop":
 		v.Enabled = action == "hy2-start"
@@ -130,7 +156,7 @@ func (p *panel) changeHY2(r *http.Request, action string) error {
 		next.HY2 = slices.Delete(next.HY2, index, index+1)
 	} else {
 		if action == "hy2-save" || v.Enabled {
-			if err := v.validate(next.Port); err != nil {
+			if _, err := v.resolveTLS(next); err != nil {
 				return err
 			}
 		}
@@ -294,9 +320,11 @@ func applyHY2(dir string, c configuration, v *hy2Config, enabled bool) error {
 		return errors.New("HY2 requires the standard BFT Exit state directory.")
 	}
 	if enabled {
-		if err := v.validate(c.Port); err != nil {
+		resolved, err := v.resolveTLS(c)
+		if err != nil {
 			return err
 		}
+		v = &resolved
 		if err := verifyHY2Core(); err != nil {
 			return err
 		}

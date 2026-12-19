@@ -182,7 +182,8 @@ summary { cursor: pointer; color: var(--accent); }
 .clipboard-buffer { position: fixed; inset: 0 auto auto 0; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; }
 
 .inbound-types button { display: grid; gap: .35rem; text-align: start; border-color: #b4c8c0; padding: 1rem; }
-.inbound-types button:hover { border-color: var(--accent); background: #eef8f4; }
+.inbound-types button:disabled { opacity: .65; cursor: not-allowed; }
+.inbound-types button:hover:not(:disabled) { border-color: var(--accent); background: #eef8f4; }
 .inbound-types strong { color: var(--accent); }
 
 .runtime { margin-top: 1.35rem; }

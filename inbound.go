@@ -58,6 +58,9 @@ func (p *panel) saveVLESS(r *http.Request) error {
 	} else if id != "" {
 		return errors.New("入站已变更，请刷新页面")
 	}
+	if index < 0 && !toolsPresent("xray") {
+		return errors.New("请先初始化 Xray")
+	}
 	v.Name = strings.TrimSpace(form.Get("vless-name"))
 	v.RelayIPv4 = strings.TrimSpace(form.Get("vless-relay"))
 	if !validRelay(v.RelayIPv4) {
@@ -156,7 +159,41 @@ func (p *panel) saveSharedTLS(r *http.Request) error {
 	}
 	next := p.config
 	next.SharedTLS = &files
-	return p.applyConfig(next, true)
+	var listeners []hy2Config
+	for _, v := range next.HY2 {
+		if !v.UseShared {
+			continue
+		}
+		if _, err := v.resolveTLS(next); err != nil {
+			return fmt.Errorf("HY2 UDP %d: %w", v.Port, err)
+		}
+		if v.Enabled {
+			listeners = append(listeners, v)
+		}
+	}
+	return p.commitConfig(next, func() error {
+		rollback := func(count int, cause error) error {
+			for i := count - 1; i >= 0; i-- {
+				cause = errors.Join(cause, applyHY2(p.stateDir, p.config, &listeners[i], true))
+			}
+			return cause
+		}
+		for i := range listeners {
+			if err := applyHY2(p.stateDir, next, &listeners[i], true); err != nil {
+				return rollback(i+1, err)
+			}
+		}
+		for _, v := range next.VLESS {
+			if v.Enabled && v.UseShared {
+				if err := applyVLESS(p.stateDir, next.VLESS, next.SharedTLS); err != nil {
+					return rollback(len(listeners), err)
+				}
+				p.vlessErr = ""
+				break
+			}
+		}
+		return nil
+	})
 }
 
 func (p *panel) uuidProof(uuid string) string {

@@ -44,6 +44,16 @@ func TestVLESSConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER})
+	sharedConfig := configuration{Port: 51820, SharedTLS: &tlsFiles{Cert: certPEM, Key: keyPEM}}
+	h := hy2Config{UseShared: true, Port: 2443, Listen: "0.0.0.0", Sources: []string{"192.0.2.2"}, Users: map[string]string{"lab": strings.Repeat("a", 43)}, ServerName: "example.com"}
+	resolved, err := h.resolveTLS(sharedConfig)
+	if err != nil || !bytes.Equal(resolved.TLS.Cert, certPEM) || h.TLS.Key != nil {
+		t.Fatalf("shared certificate resolution: %v", err)
+	}
+	h.ServerName = "mismatch.invalid"
+	if _, err := h.resolveTLS(sharedConfig); err == nil {
+		t.Fatal("accepted wrong certificate name")
+	}
 	for filename, data := range map[string][]byte{"vless.crt": certPEM, "vless.key": keyPEM} {
 		if err := os.WriteFile(filepath.Join(dir, filename), data, 0600); err != nil {
 			t.Fatal(err)
