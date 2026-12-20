@@ -249,8 +249,12 @@ func initState(dir string) error {
 		}
 	}
 	if _, err := os.Stat(filepath.Join(dir, "config.json")); errors.Is(err, os.ErrNotExist) {
+		address, err := newTunnelAddress()
+		if err != nil {
+			return err
+		}
 		return writeConfig(dir, configuration{
-			Port: 51820, Address: "10.77.0.1/24",
+			Port: 51820, Address: address,
 		})
 	} else {
 		return err

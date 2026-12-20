@@ -6,9 +6,11 @@ BFT Exit is the Linux endpoint manager for Better Fingerprint Transmission. It c
 
 BFT Local selects the devices under test. The BFT relay carries their traffic to the selected endpoint. BFT Exit manages the receiving listeners and the final egress for the experiment.
 
-## Stable v2.0.1
+## Stable v2.0.2
 
-The listener picker checks Xray and HY2 availability. Certificate management shows upload status, DNS names and expiry. VLESS status now recognizes Xray listeners even when systemd hides process IDs.
+Fresh installations select a random private /24 subnet and skip the legacy 10.77.0.0/24 range. Upgrades retain existing addresses. If two independent exits assign the same tunnel IPv4, edit one peer and copy its updated setup to Local.
+
+The Relay card masks IPv4 addresses while the copy button keeps the complete target. On fresh installations, confirming firewall replacement also stops and disables UFW. Review the firewall instructions below before installation.
 
 Pair Exit with [BFT Local](https://github.com/GlareGlimmering/bft-local). Create one peer per independent route. For two relays reaching the same Exit, enter the corresponding Local key and relay source IPv4 for each peer. Give each peer a unique tunnel address and disjoint device addresses. Devices sharing a route can share a peer.
 
@@ -24,9 +26,9 @@ Pair Exit with [BFT Local](https://github.com/GlareGlimmering/bft-local). Create
 
 **Before installing**, back up the system and confirm console access. On a fresh host the firewall setup can replace existing rules. Review the firewall section before confirming changes. Keep your SSH port available.
 
-If your installed CLI supports pinned binary upgrades, run `sudo bftexit update v2.0.1`. For a new installation or an older CLI, use the following procedure.
+If your installed CLI supports pinned binary upgrades, run `sudo bftexit update v2.0.2`. For a new installation or an older CLI, use the following procedure.
 
-Use the prebuilt installer from the [v2.0.1 stable release](https://github.com/GlareGlimmering/bft-exit/releases/tag/v2.0.1) on a dedicated systemd-based Debian or Ubuntu host. It reuses existing settings, peers, keys, and certificates. The prebuilt installer skips the Go toolchain and only installs missing runtime tools.
+Use the prebuilt installer from the [v2.0.2 stable release](https://github.com/GlareGlimmering/bft-exit/releases/tag/v2.0.2) on a dedicated systemd-based Debian or Ubuntu host. It reuses existing settings, peers, keys, and certificates. The prebuilt installer skips the Go toolchain and only installs missing runtime tools.
 
 ```sh
 case "$(uname -m)" in
@@ -36,12 +38,12 @@ case "$(uname -m)" in
 esac
 work=$(mktemp -d) &&
 cd "$work" &&
-base=https://github.com/GlareGlimmering/bft-exit/releases/download/v2.0.1 &&
+base=https://github.com/GlareGlimmering/bft-exit/releases/download/v2.0.2 &&
 curl -fLSsO "$base/SHA256SUMS" &&
-curl -fLSsO "$base/bft-exit-installer-v2.0.1.tar.gz" &&
+curl -fLSsO "$base/bft-exit-installer-v2.0.2.tar.gz" &&
 curl -fLSsO "$base/bft-exit-linux-$arch" &&
 sha256sum --ignore-missing -c SHA256SUMS &&
-tar -xzf bft-exit-installer-v2.0.1.tar.gz &&
+tar -xzf bft-exit-installer-v2.0.2.tar.gz &&
 sudo sh ./install.sh --binary "./bft-exit-linux-$arch"
 ```
 
@@ -77,11 +79,11 @@ The panel defaults to English. Open the Translate menu in the header to switch t
 
 Click a peer row to edit its settings. Use **Rotate key** to replace the peer's stored public key after rotating the key on Local. Peer enable, disable, and delete controls are in the editor footer.
 
-To show the exit's public IPv4 in the header, set `BFT_EXIT_PUBLIC_IPV4` in `/etc/default/bft-exit` and restart the panel. On a host behind provider NAT, use the public address assigned by the provider.
+The BFT Relay card masks the last three IPv4 octets. Copy relay target copies the complete address and port. The panel detects the public IPv4 from the host route at startup without sending a request. If detection fails, it can display the configured public IPv4 mapping. To override detection, set `BFT_EXIT_PUBLIC_IPV4` in `/etc/default/bft-exit` and restart the panel. On a host behind provider NAT, use the public address assigned by the provider.
 
 ## Host firewall integration
 
-**A fresh installation can replace the entire host firewall policy.** On a dedicated host, the installer checks the SSH port, prompts for confirmation in red, saves a backup, validates the new rules and enables nftables at boot. When SSH port detection is unavailable, enter the port or pass `sudo BFT_EXIT_SSH_PORT=2222 sh bft-exit/install.sh` using the actual port. Disable any conflicting firewall service and retire active legacy iptables rules before running the installer. Existing installations with the integration chains keep their current policy.
+**A fresh installation can replace the entire host firewall policy.** On a dedicated host, the installer checks the SSH port, prompts for confirmation in red, saves a backup, validates the new rules and enables nftables at boot. When SSH port detection is unavailable, enter the port or pass `sudo BFT_EXIT_SSH_PORT=2222 sh bft-exit/install.sh` using the actual port. Confirming `REPLACE` also stops UFW and disables it at boot. The installer checks the replacement rules before switching, keeps a temporary SSH allowance during the transition and attempts to restore the previous firewall if the handoff fails. It stores backups under `/var/backups/bft-exit-nftables.*`. Stop and disable firewalld or netfilter-persistent separately and retire any active legacy iptables rules before installing. Existing installations with the integration chains keep their current policy.
 
 For manual integration on an existing installation, add these regular chains to `table inet filter`:
 

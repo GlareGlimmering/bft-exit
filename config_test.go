@@ -193,6 +193,15 @@ func TestBFTHandoff(t *testing.T) {
 	if !strings.Contains(page, "Check route") {
 		t.Error("missing English route status")
 	}
+	if !strings.Contains(page, "<code>203.×.×.×:40465</code>") || strings.Contains(page, "Copy full public IPv4") || strings.Contains(page, `data-copy-value="203.0.113.20"`) {
+		t.Fatal("unexpected public IP display")
+	}
+	p.config.PublicHost = "198.51.100.9"
+	p.config.PublicPort = 42000
+	ipPage := render()
+	if !strings.Contains(ipPage, "<code>198.×.×.×:42000</code>") || !strings.Contains(ipPage, `data-copy-value="198.51.100.9:42000"`) {
+		t.Fatal("mapped address must be masked for display and intact for copy")
+	}
 	p.config.PublicHost = "exit.example"
 	p.config.PublicPort = 42000
 	mapped := render()

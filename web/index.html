@@ -36,7 +36,6 @@
       </nav>
     </details>
     {{if .Auth}}
-    {{if .PublicIPv4}}<button type="button" class="quiet copy-value" data-copy-value="{{.PublicIPv4}}" title="复制完整公网 IPv4"><span>本机 IP：{{.MaskedIPv4}}</span><span class="copy-confirm" aria-hidden="true">✓</span></button>{{end}}
     <form method="post" action="/">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
       <button class="quiet" name="action" value="logout">退出</button>
@@ -87,9 +86,9 @@
           <strong>BFT Relay</strong>
           <div>
           {{if .RelayTarget}}
-            <code>{{.RelayTarget}}</code><small>请核对供应商的端口映射。</small>
+            <code>{{if .MaskedIPv4}}{{.MaskedIPv4}}:{{.Config.PublicPort}}{{else}}{{.RelayTarget}}{{end}}</code><small>请核对供应商的端口映射。</small>
           {{else if .PublicIPv4}}
-            <code>{{.PublicIPv4}}:{{.Config.Port}}</code><small>使用本机端口推算，NAT 用户请先设置公网映射。</small>
+            <code>{{.MaskedIPv4}}:{{.Config.Port}}</code><small>使用本机端口推算，NAT 用户请先设置公网映射。</small>
           {{else}}
             <small>公网 IPv4 未配置。请填写落地机的 DDNS 域名和公网 UDP 端口。</small>
           {{end}}
@@ -366,7 +365,7 @@
               <small class="wide" data-rotate-peer-hint hidden>先在 BFT Local 轮换密钥，再将新的公钥粘贴到这里。保存后旧公钥失效。</small>
               {{template "peer-sources" .Sources}}
               <div class="wide peer-origin"><strong>BFT Exit</strong><small>将此地址填回路由器的隧道 IPv4。</small></div>
-              <label class="wide">分配的隧道 IPv4<input readonly value="{{.Address}}"></label>
+              <label class="wide">分配的隧道 IPv4<input required name="tunnel-ip" value="{{.Address}}" maxlength="15"><small>{{$.Config.Address}} · 地址冲突时修改，保存后重新复制本地配置</small></label>
             </div>
             <p class="alert" hidden role="alert"></p>
           </form>

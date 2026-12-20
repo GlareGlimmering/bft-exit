@@ -4,6 +4,7 @@ import (
 	"crypto/ecdh"
 	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -210,21 +211,27 @@ func newUUID() string {
 	return fmt.Sprintf("%x-%x-%x-%x-%x", id[:4], id[4:6], id[6:8], id[8:10], id[10:])
 }
 
-func nextPeerAddress(c configuration) string {
+func nextPeerAddress(c configuration, key string) string {
 	subnet, err := netip.ParsePrefix(c.Address)
 	if err != nil {
 		return ""
 	}
+	var available []string
 	used := map[string]bool{subnet.Addr().String(): true}
 	for _, p := range c.Peers {
 		used[p.Address] = true
 	}
 	for addr := subnet.Masked().Addr().Next(); usable(subnet, addr); addr = addr.Next() {
 		if !used[addr.String()] {
-			return addr.String()
+			available = append(available, addr.String())
 		}
 	}
-	return ""
+	if len(available) == 0 {
+		return ""
+	}
+	// Spread independent routes across the subnet instead of always assigning .2.
+	sum := sha256.Sum256([]byte(key))
+	return available[int(sum[0])%len(available)]
 }
 
 func (p *panel) saveWireGuard(r *http.Request, action string) error {
@@ -243,13 +250,19 @@ func (p *panel) saveWireGuard(r *http.Request, action string) error {
 		index := -1
 		address := ""
 		if old == "" {
-			address = nextPeerAddress(next)
+			address = nextPeerAddress(next, strings.TrimSpace(form.Get("key")))
 		} else {
 			index = peerIndex(next.Peers, old)
 			if index < 0 {
 				return errors.New("Peer 已变更，请刷新")
 			}
 			address = next.Peers[index].Address
+			if form.Has("tunnel-ip") {
+				address = strings.TrimSpace(form.Get("tunnel-ip"))
+				if address == "" {
+					return errors.New("请填写隧道 IPv4")
+				}
+			}
 		}
 		relay := strings.TrimSpace(form.Get("relay"))
 		if !validRelay(relay) {

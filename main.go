@@ -151,6 +151,12 @@ func start(dir, address string, args []string) error {
 		return err
 	}
 	p.publicIPv4 = publicIPv4
+	if p.publicIPv4 == "" {
+		// ip route get does a local lookup without sending any packets.
+		if route, err := run("ip", "", "-4", "route", "get", "1.1.1.1"); err == nil {
+			p.publicIPv4 = routePublicIPv4(route)
+		}
+	}
 	listener, err := net.Listen("tcp", address)
 	if err != nil {
 		return err
@@ -181,6 +187,26 @@ func start(dir, address string, args []string) error {
 	}
 	log.Printf("bft-exit listening on %s", listener.Addr())
 	return srv.Serve(listener)
+}
+
+func routePublicIPv4(route string) string {
+	fields := strings.Fields(route)
+	for i := 0; i+1 < len(fields); i++ {
+		if fields[i] != "src" {
+			continue
+		}
+		ip, err := netip.ParseAddr(fields[i+1])
+		if err != nil || !ip.Is4() || !publicHost(ip.String()) {
+			return ""
+		}
+		for _, block := range []string{"0.0.0.0/8", "100.64.0.0/10", "192.0.0.0/24", "192.0.2.0/24", "198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24", "240.0.0.0/4"} {
+			if netip.MustParsePrefix(block).Contains(ip) {
+				return ""
+			}
+		}
+		return ip.String()
+	}
+	return ""
 }
 
 func defaultIPv4Uplink() string {
@@ -468,13 +494,17 @@ func (p *panel) page(session, tab, message string) model {
 		Tab: tab, Auth: true, CSRF: p.sign("csrf", session), Error: message,
 		Public: p.public, Config: p.config, Revision: p.revision, FirewallStatus: p.firewallErr,
 	}
-	if addr, err := netip.ParseAddr(p.publicIPv4); err == nil && addr.Is4() {
+	data.Version = version
+	data.RelayTarget = p.config.relayTarget()
+	displayIP := p.publicIPv4
+	if data.RelayTarget != "" {
+		displayIP = p.config.PublicHost
+	}
+	if addr, err := netip.ParseAddr(displayIP); err == nil && addr.Is4() {
 		data.PublicIPv4 = addr.String()
 		prefix, _, _ := strings.Cut(data.PublicIPv4, ".")
 		data.MaskedIPv4 = prefix + ".×.×.×"
 	}
-	data.Version = version
-	data.RelayTarget = p.config.relayTarget()
 	p.runtimes(&data)
 	if tab == "wireguard" {
 		if data.Config.WAN == "" {
