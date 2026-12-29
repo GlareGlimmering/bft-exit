@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-const version = "v2.0.2"
+const version = "v2.1.0"
 
 var dnsLabel = regexp.MustCompile("^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
 

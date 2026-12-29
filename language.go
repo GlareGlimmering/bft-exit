@@ -6,6 +6,9 @@ import (
 )
 
 var englishText = strings.NewReplacer(
+	"所有已勾选的设备跨 Peer 共享 40 Mbps 下行，排队参数为 100 ms。此设置不限制未勾选的设备。", "Selected devices across all peers share 40 Mbps downstream with a 100 ms queue setting. Unchecked devices have no limit from this setting.",
+	"请选择此 Peer 已登记的设备地址进行下行整形", "Select registered device addresses on this peer for download shaping.",
+	"无法应用下行整形，请检查 tc 和内核队列支持", "Cannot apply download shaping. Check tc and kernel queue support.",
 	"请先初始化 HY2", "Set up HY2 first",
 	"请先初始化 Xray", "Set up Xray first",
 	"请上传自定义证书和私钥", "Upload the custom certificate and private key.",
@@ -56,6 +59,7 @@ var englishText = strings.NewReplacer(
 	"组件已就绪", "Components ready",
 	"可用", "Ready",
 	"转发未启用", "Forwarding off",
+	"由 BFT 保存开机转发设置", "Persist IPv4 forwarding with BFT",
 	"需检查环境", "Check host",
 	"待安装或修复", "Setup required",
 	"运行中", "Running",

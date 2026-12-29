@@ -273,7 +273,11 @@ func (p *panel) saveWireGuard(r *http.Request, action string) error {
 			name = "Peer " + address
 		}
 		entry := peer{Name: name, Address: address, Key: strings.TrimSpace(form.Get("key")),
-			Sources: strings.Join(strings.Fields(form.Get("sources")), " "), Relay: relay}
+			Sources: strings.Join(strings.Fields(form.Get("sources")), " "), Relay: relay,
+			Shaped: strings.Join(form["shape"], " ")}
+		if index >= 0 && !form.Has("shaping-form") && !form.Has("shape") {
+			entry.Shaped = next.Peers[index].Shaped
+		}
 		if index < 0 {
 			if next.WAN == "" {
 				next.WAN = defaultIPv4Uplink()

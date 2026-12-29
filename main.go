@@ -82,6 +82,7 @@ type model struct {
 	RelayTarget, Version string
 	Services             []runtimeStatus
 	NeedsSetup           bool
+	ForwardSetup         bool
 	SetupState           string
 	VLESSError           string
 	Revision             uint64

@@ -175,6 +175,9 @@ func (n network) apply(c configuration) error {
 	for _, p := range c.activePeers() {
 		fmt.Fprintf(&wg, "\n[Peer]\nPublicKey = %s\nAllowedIPs = %s\n", p.Key, strings.Join(hostSources(p), ", "))
 	}
+	if err := installShaping(c); err != nil {
+		return err
+	}
 	if _, err := run("ip", "", "address", "add", c.Address, "dev", interfaceName); err != nil {
 		return err
 	}

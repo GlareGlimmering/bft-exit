@@ -29,7 +29,7 @@ test -f deploy/bft-exit-hy2@.service
 
 set --
 command -v wg >/dev/null || set -- "$@" wireguard-tools
-command -v ip >/dev/null || set -- "$@" iproute2
+(command -v ip >/dev/null && command -v tc >/dev/null) || set -- "$@" iproute2
 command -v nft >/dev/null || set -- "$@" nftables
 command -v curl >/dev/null || set -- "$@" curl
 if [ -z "$prebuilt" ] && [ ! -x /usr/lib/go-1.24/bin/go ]; then

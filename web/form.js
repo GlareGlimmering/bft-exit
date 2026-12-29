@@ -65,9 +65,13 @@ for (const editor of document.querySelectorAll('[data-peer-sources]')) {
   const input = editor.querySelector('[data-source-input]');
   const error = editor.querySelector('[data-source-error]');
   const initialSources = saved.value;
+  const initialShaped = editor.dataset.shaped.split(/\s+/).filter(Boolean);
+  const shaped = new Set(initialShaped);
   const addresses = new Set(saved.value.split(/\s+/).filter(Boolean));
 
   editor.closest('dialog').addEventListener('close', () => {
+    shaped.clear();
+    initialShaped.forEach(address => shaped.add(address));
     addresses.clear();
     initialSources.split(/\s+/).filter(Boolean).forEach(address => addresses.add(address));
     input.value = '';
@@ -89,11 +93,26 @@ for (const editor of document.querySelectorAll('[data-peer-sources]')) {
       remove.textContent = tr('Remove', '移除');
       remove.setAttribute('aria-label', tr('Remove ', '移除 ') + address);
       remove.addEventListener('click', () => {
+        shaped.delete(address);
         addresses.delete(address);
         render();
         input.focus();
       });
-      row.append(label, remove);
+      const choice = document.createElement('label');
+      choice.className = 'check';
+      const toggle = document.createElement('input');
+      toggle.type = 'checkbox';
+      toggle.name = 'shape';
+      toggle.value = address;
+      toggle.checked = shaped.has(address);
+      const caption = tr('Smooth downloads', '下行整形');
+      toggle.setAttribute('aria-label', caption + ' ' + address);
+      toggle.addEventListener('change', () => {
+        if (toggle.checked) shaped.add(address);
+        else shaped.delete(address);
+      });
+      choice.append(toggle, caption);
+      row.append(label, choice, remove);
       list.append(row);
     }
   }

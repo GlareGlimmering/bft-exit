@@ -36,6 +36,7 @@ type configuration struct {
 }
 
 type peer struct {
+	Shaped   string `json:"shapedSources,omitempty"`
 	Name     string `json:"name"`
 	Key      string `json:"key"`
 	Address  string `json:"address"`
@@ -136,6 +137,13 @@ func validate(c configuration, ownKey string) error {
 		addr, err := netip.ParseAddr(p.Address)
 		if err != nil || !usable(tunnel, addr) {
 			return fmt.Errorf("%s：隧道地址须位于入口子网的可用地址范围", p.Name)
+		}
+		seen := map[string]bool{}
+		for _, selected := range strings.Fields(p.Shaped) {
+			if seen[selected] || !slices.Contains(p.SourceCIDRs(), selected) {
+				return errors.New("请选择此 Peer 已登记的设备地址进行下行整形")
+			}
+			seen[selected] = true
 		}
 		sources := hostSources(p)
 		if len(sources) > 33 {

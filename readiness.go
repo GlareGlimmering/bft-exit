@@ -99,7 +99,8 @@ func (p *panel) runtimes(data *model) {
 		wg.Running = 1
 	}
 	data.Services = []runtimeStatus{x, hy, wg}
-	data.NeedsSetup = !x.Ready || !hy.Ready || !data.Health.Forward
+	data.ForwardSetup = !data.Health.Forward || !forwardingConfigured(forwardingFile)
+	data.NeedsSetup = !x.Ready || !hy.Ready || data.ForwardSetup
 	if p.stateDir == defaultStateDir {
 		state, err := run("systemctl", "", "show", "-p", "ActiveState", "--value", setupUnit)
 		if err == nil {

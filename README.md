@@ -6,7 +6,13 @@ BFT Exit is the Linux endpoint manager for Better Fingerprint Transmission. It c
 
 BFT Local selects the devices under test. The BFT relay carries their traffic to the selected endpoint. BFT Exit manages the receiving listeners and the final egress for the experiment.
 
-## Stable v2.0.2
+## Stable v2.1.0
+
+**Optional download shaping.** Open **BFT → Peer**, add or edit a device address, select **Smooth downloads** beside it and save. Exit restores this setting when it recreates the tunnel. Uncheck it and save to remove that address from shaping. Saving peer edits can briefly interrupt the tunnel.
+
+Selected IPv4 devices across all peers share one 40 Mbps downstream queue on the Exit tunnel interface (12,000-byte burst, 100 ms TBF latency setting). Other addresses use the higher-priority band without this rate cap. The feature is off by default. It can absorb short bursts but can add queueing delay or limit large transfers. It does not guarantee delivery or apply to ordinary listeners or Relay-hosted exits. Requires Linux iproute2 with tc, PRIO, TBF and u32 support.
+
+**Forwarding setup.** If IPv4 forwarding is already live, setup offers a separate opt-in to persist it across reboots. Conflicting settings in the managed file are preserved.
 
 Fresh installations select a random private /24 subnet and skip the legacy 10.77.0.0/24 range. Upgrades retain existing addresses. If two independent exits assign the same tunnel IPv4, edit one peer and copy its updated setup to Local.
 
@@ -26,9 +32,9 @@ Pair Exit with [BFT Local](https://github.com/GlareGlimmering/bft-local). Create
 
 **Before installing**, back up the system and confirm console access. On a fresh host the firewall setup can replace existing rules. Review the firewall section before confirming changes. Keep your SSH port available.
 
-If your installed CLI supports pinned binary upgrades, run `sudo bftexit update v2.0.2`. For a new installation or an older CLI, use the following procedure.
+If your installed CLI supports pinned binary upgrades, run `sudo bftexit update v2.1.0`. For a new installation or an older CLI, use the following procedure.
 
-Use the prebuilt installer from the [v2.0.2 stable release](https://github.com/GlareGlimmering/bft-exit/releases/tag/v2.0.2) on a dedicated systemd-based Debian or Ubuntu host. It reuses existing settings, peers, keys, and certificates. The prebuilt installer skips the Go toolchain and only installs missing runtime tools.
+Use the prebuilt installer from the [v2.1.0 stable release](https://github.com/GlareGlimmering/bft-exit/releases/tag/v2.1.0) on a dedicated systemd-based Debian or Ubuntu host. It reuses existing settings, peers, keys, and certificates. The prebuilt installer skips the Go toolchain and only installs missing runtime tools.
 
 ```sh
 case "$(uname -m)" in
@@ -38,12 +44,12 @@ case "$(uname -m)" in
 esac
 work=$(mktemp -d) &&
 cd "$work" &&
-base=https://github.com/GlareGlimmering/bft-exit/releases/download/v2.0.2 &&
+base=https://github.com/GlareGlimmering/bft-exit/releases/download/v2.1.0 &&
 curl -fLSsO "$base/SHA256SUMS" &&
-curl -fLSsO "$base/bft-exit-installer-v2.0.2.tar.gz" &&
+curl -fLSsO "$base/bft-exit-installer-v2.1.0.tar.gz" &&
 curl -fLSsO "$base/bft-exit-linux-$arch" &&
 sha256sum --ignore-missing -c SHA256SUMS &&
-tar -xzf bft-exit-installer-v2.0.2.tar.gz &&
+tar -xzf bft-exit-installer-v2.1.0.tar.gz &&
 sudo sh ./install.sh --binary "./bft-exit-linux-$arch"
 ```
 

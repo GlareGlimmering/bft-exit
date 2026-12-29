@@ -134,19 +134,23 @@ func prepareRuntimes() error {
 			failures = append(failures, fmt.Errorf("HY2: %w", err))
 		}
 	}
-	if selected("BFT") && !forwardEnabled() {
-		if err = enableForwarding(); err != nil {
+	if selected("BFT") {
+		if err = ensureForwarding(forwardingFile, "/proc/sys/net/ipv4/ip_forward"); err != nil {
 			failures = append(failures, fmt.Errorf("forwarding: %w", err))
 		}
 	}
 	return errors.Join(failures...)
 }
 
-func enableForwarding() error {
-	f, err := os.OpenFile(forwardingFile, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
+func forwardingConfigured(path string) bool {
+	data, err := os.ReadFile(path)
+	return err == nil && string(data) == forwardingSetting
+}
+
+func ensureForwarding(path, runtimePath string) error {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
 	if errors.Is(err, os.ErrExist) {
-		data, readErr := os.ReadFile(forwardingFile)
-		if readErr != nil || string(data) != forwardingSetting {
+		if !forwardingConfigured(path) {
 			return errors.New("existing forwarding settings differ")
 		}
 	} else if err != nil {
@@ -157,9 +161,13 @@ func enableForwarding() error {
 			err = e
 		}
 		if err != nil {
-			os.Remove(forwardingFile)
+			os.Remove(path)
 			return err
 		}
 	}
-	return os.WriteFile("/proc/sys/net/ipv4/ip_forward", []byte("1\n"), 0644)
+	// A previous installation may have left only the live kernel flag enabled.
+	if data, err := os.ReadFile(runtimePath); err == nil && strings.TrimSpace(string(data)) == "1" {
+		return nil
+	}
+	return os.WriteFile(runtimePath, []byte("1\n"), 0644)
 }

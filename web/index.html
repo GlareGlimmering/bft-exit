@@ -1,13 +1,15 @@
 {{define "peer-sources"}}
-<fieldset class="wide relay-credentials" data-peer-sources>
+<fieldset class="wide relay-credentials" data-peer-sources data-shaped="{{if .}}{{.Shaped}}{{end}}">
+  <input type="hidden" name="shaping-form" value="1">
   <legend>源 IPv4 CIDR</legend>
-  <input type="hidden" name="sources" value="{{.}}">
+  <input type="hidden" name="sources" value="{{if .}}{{.Sources}}{{end}}">
   <div class="credential-list" data-source-list></div>
   <div class="credential-actions peer-input-action">
     <label>设备 IPv4<input data-source-input maxlength="18" placeholder="192.168.50.10/32" spellcheck="false"></label>
     <button type="button" class="quiet" data-add-source>添加地址</button>
   </div>
   <small>同一路由器下的设备使用同一个 Peer，每台设备添加一个 /32 地址。</small>
+  <small>所有已勾选的设备跨 Peer 共享 40 Mbps 下行，排队参数为 100 ms。此设置不限制未勾选的设备。</small>
   <p class="alert error" data-source-error role="alert" hidden></p>
 </fieldset>
 {{end}}
@@ -58,9 +60,9 @@
           <span class="setup-busy" role="status" data-preparing>正在准备组件…</span>
           {{else if .NeedsSetup}}
           <div class="runtime-choice">
-            {{range .Services}}{{if not .Ready}}{{if or (ne .Name "BFT") (not $.Health.Forward)}}
-            <label><input type="checkbox" name="component" value="{{.Name}}" {{if or .Enabled (eq .Name "BFT")}}checked{{end}}> {{if eq .Name "BFT"}}IPv4 转发{{else}}{{.Name}}{{end}}</label>
-            {{end}}{{end}}{{end}}
+            {{range .Services}}{{if or (and (ne .Name "BFT") (not .Ready)) (and (eq .Name "BFT") $.ForwardSetup)}}
+            <label><input type="checkbox" name="component" value="{{.Name}}" {{if or (and (ne .Name "BFT") .Enabled) (and (eq .Name "BFT") (not $.Health.Forward))}}checked{{end}}> {{if eq .Name "BFT"}}{{if $.Health.Forward}}由 BFT 保存开机转发设置{{else}}IPv4 转发{{end}}{{else}}{{.Name}}{{end}}</label>
+            {{end}}{{end}}
             <button name="action" value="setup" data-confirm-title="部署服务组件？" data-confirm="仅安装勾选的组件。勾选 IPv4 转发会更改宿主机转发设置。">部署所选</button>
           </div>
           {{else}}<span class="runtime-ok">组件已就绪</span>{{end}}
@@ -363,7 +365,7 @@
                 <button type="button" class="quiet" data-rotate-peer-key>更换公钥</button>
               </div>
               <small class="wide" data-rotate-peer-hint hidden>先在 BFT Local 轮换密钥，再将新的公钥粘贴到这里。保存后旧公钥失效。</small>
-              {{template "peer-sources" .Sources}}
+              {{template "peer-sources" .}}
               <div class="wide peer-origin"><strong>BFT Exit</strong><small>将此地址填回路由器的隧道 IPv4。</small></div>
               <label class="wide">分配的隧道 IPv4<input required name="tunnel-ip" value="{{.Address}}" maxlength="15"><small>{{$.Config.Address}} · 地址冲突时修改，保存后重新复制本地配置</small></label>
             </div>
